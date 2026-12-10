@@ -1,0 +1,31 @@
+# Приложение «Остров дел» для Home Assistant.
+# Образ собирается GitHub Actions (.github/workflows/build.yaml) и публикуется
+# в ghcr.io/kozhemin/island; Supervisor скачивает тег, равный `version`.
+# При смене version сначала должен собраться образ с этим тегом (см. HOME_ASSISTANT.md).
+name: "Остров дел"
+version: "1.0.0"
+slug: island
+description: "Семейная игра для ребёнка: ежедневные задания, монеты, магазин и свой остров"
+url: "https://github.com/kozhemin/Game_Island_Tasks/tree/main/island"
+arch:
+  - aarch64
+  - amd64
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: "Веб-интерфейс игры"
+webui: "http://[HOST]:[PORT:8099]"
+watchdog: "http://[HOST]:[PORT:8099]/healthz"
+# Бэкап с остановкой приложения: снимок работающей SQLite-базы может быть несогласованным.
+backup: cold
+image: "ghcr.io/kozhemin/island"
+options:
+  parent_login: parent
+  parent_password: parent123
+  child_login: child
+  child_password: child123
+schema:
+  parent_login: str
+  parent_password: password
+  child_login: str
+  child_password: password

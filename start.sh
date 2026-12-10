@@ -7,7 +7,7 @@ if [ ! -f .env ]; then
   echo ">>> Создан .env из примера — поправь пары логин/пароль: $(pwd)/.env"
 fi
 
-docker build -t island:latest .
+docker build -f island/Dockerfile -t island:latest .
 
 docker rm -f island >/dev/null 2>&1 || true
 docker run -d --rm --name island \

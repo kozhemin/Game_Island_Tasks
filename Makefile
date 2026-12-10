@@ -10,7 +10,7 @@ dev-client:
 	cd client && npm run dev
 
 docker-build:
-	docker build -t $(DOCKER_IMAGE) .
+	docker build -f island/Dockerfile -t $(DOCKER_IMAGE) .
 
 docker-run:
 	docker run --rm -p 8099:8099 $(ENV_ARGS) -v "$(CURDIR)/data:/data" $(DOCKER_IMAGE)

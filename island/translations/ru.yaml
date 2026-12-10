@@ -1,0 +1,13 @@
+configuration:
+  parent_login:
+    name: "Логин родителя"
+    description: "Логин для входа в родительский кабинет"
+  parent_password:
+    name: "Пароль родителя"
+    description: "Пароль родительского кабинета. Вступает в силу после перезапуска приложения"
+  child_login:
+    name: "Логин ребёнка"
+    description: "Логин для входа ребёнку (iPad)"
+  child_password:
+    name: "Пароль ребёнка"
+    description: "Пароль ребёнка. Вступает в силу после перезапуска приложения"
