@@ -188,6 +188,90 @@ button {
   color: var(--sea-deep);
 }
 
+.island-chip.locked {
+  opacity: 0.72;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.chip-locked {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(34, 58, 84, 0.12);
+  color: var(--ink-soft);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.island-stage {
+  position: relative;
+}
+
+.island-preview-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  pointer-events: none;
+}
+
+.island-preview-card {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.94);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 22px 26px;
+  max-width: 420px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.island-preview-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--sea-deep);
+}
+
+.island-preview-card p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 16px;
+}
+
+.island-caption {
+  text-align: center;
+  color: var(--ink-soft);
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.parent-screen .items-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.parent-screen .island-mount {
+  height: auto;
+  aspect-ratio: 3 / 2;
+  min-height: 240px;
+}
+
+.parent-screen .inventory-panel {
+  height: auto;
+  min-height: 0;
+  max-height: 45vh;
+}
+
+.inv-card.static {
+  cursor: default;
+}
+
 .badge {
   background: var(--danger);
   color: #fff;
@@ -596,6 +680,40 @@ button {
   min-width: 140px;
 }
 
+.hist-note {
+  color: var(--ink-soft);
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+
+.bonus-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--card);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+  margin-bottom: 12px;
+}
+
+.bonus-summary .gem {
+  width: 22px;
+  height: 22px;
+}
+
+.bonus-summary-label {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.bonus-summary-value {
+  margin-left: auto;
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--sea-deep);
+}
+
 .tpl-card {
   display: flex;
   flex-direction: column;
@@ -946,4 +1064,583 @@ textarea.input {
 
 .child-screen .content {
   max-width: 1280px;
+}
+/* === Этап 1 «Мои мечты»: бонусы-сводка, каталог наград, заявки, прогресс === */
+
+.bonus-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.bonus-stat {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  text-align: center;
+}
+
+.bonus-stat-label {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.bonus-stat-value {
+  font-size: 19px;
+  font-weight: 800;
+  color: #5e35b1;
+}
+
+.bonus-stat.highlight .bonus-stat-value {
+  color: var(--success-deep);
+}
+
+.progress-track {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(34, 58, 84, 0.12);
+  overflow: hidden;
+}
+
+.progress-track.big {
+  height: 14px;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7e57c2, #b39ddb);
+  transition: width 0.4s ease;
+}
+
+.dream-mini {
+  display: block;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  border: 2px solid transparent;
+  font: inherit;
+  color: inherit;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+}
+
+.dream-mini:hover {
+  border-color: rgba(126, 87, 194, 0.35);
+}
+
+.dream-mini-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.dream-mini-icon {
+  font-size: 22px;
+}
+
+.dream-mini-title {
+  flex: 1;
+  font-weight: 700;
+}
+
+.dream-mini-price {
+  color: #5e35b1;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.dream-mini-foot {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.dream-disabled-note,
+.dream-status-note {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--amber);
+}
+
+.dream-card {
+  padding: 14px 16px;
+  margin-bottom: 4px;
+}
+
+.dream-card-disabled {
+  opacity: 0.75;
+}
+
+.dream-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.dream-icon {
+  font-size: 30px;
+}
+
+.dream-titles {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dream-name {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.dream-type,
+.reward-type {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.dream-price,
+.reward-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #5e35b1;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.dream-foot {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.dream-disabled-banner {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(243, 156, 18, 0.14);
+  color: #a56a10;
+  font-size: 14px;
+}
+
+.reward-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 10px;
+}
+
+.reward-card {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.reward-card-dream {
+  border: 2px solid rgba(126, 87, 194, 0.45);
+}
+
+.reward-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.reward-icon {
+  font-size: 26px;
+}
+
+.reward-titles {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.reward-name {
+  font-weight: 700;
+}
+
+.reward-conditions,
+.reward-description {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.reward-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dream-badge {
+  align-self: flex-start;
+  font-size: 12px;
+  font-weight: 700;
+  color: #5e35b1;
+  background: rgba(126, 87, 194, 0.14);
+  border-radius: 999px;
+  padding: 3px 10px;
+}
+
+.my-requests {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.request-card {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.request-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.request-title {
+  flex: 1;
+  font-weight: 700;
+  min-width: 120px;
+}
+
+.request-price {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #5e35b1;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.task-status.requested {
+  background: rgba(243, 156, 18, 0.16);
+  color: #b7791f;
+}
+
+.task-status.scheduled {
+  background: rgba(43, 156, 216, 0.16);
+  color: var(--sea-deep);
+}
+
+.task-status.fulfilled {
+  background: rgba(46, 204, 113, 0.18);
+  color: var(--success-deep);
+}
+
+.task-status.cancelled {
+  background: rgba(100, 128, 156, 0.16);
+  color: var(--ink-soft);
+}
+
+.icon-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.icon-chip {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 22px;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  background: rgba(34, 58, 84, 0.06);
+  cursor: pointer;
+}
+
+.icon-chip.selected {
+  border-color: var(--sea-deep);
+  background: rgba(43, 156, 216, 0.14);
+}
+
+@media (max-width: 500px) {
+  .bonus-stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .reward-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* === Этап 1.1: хинты-бэйджики, дата заданий, настройки и бэкап === */
+
+.balance-chip.hintable {
+  cursor: pointer;
+  position: relative;
+  padding-right: 26px;
+}
+
+.balance-chip.hintable::after {
+  content: "?";
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgba(34, 58, 84, 0.12);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.balance-chip.hintable:active {
+  transform: scale(0.97);
+}
+
+.modal-title {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.modal-info-body p {
+  margin: 0 0 10px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+.modal-info-list {
+  margin: 0 0 10px;
+  padding-left: 20px;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.modal-info-value {
+  font-weight: 800;
+  color: var(--sea-deep);
+}
+
+.modal-info-note {
+  color: var(--ink-soft);
+  font-size: 13px !important;
+}
+
+.date-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: var(--card);
+  border-radius: 999px;
+  box-shadow: var(--shadow);
+  padding: 6px 14px;
+  margin-bottom: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.date-strip svg {
+  flex-shrink: 0;
+}
+
+.settings-card {
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.settings-card .section-title {
+  margin-top: 0;
+}
+
+.settings-note {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.input-narrow {
+  max-width: 140px;
+}
+
+.btn-danger:active {
+  background: #c0392b;
+}
+
+/* === Этап 2 «Герой и первая лодка» === */
+
+.hero-teaser {
+  background: var(--card);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.hero-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+}
+
+.hero-strip-avatar {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.hero-strip-name {
+  flex: 1;
+  font-weight: 800;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hero-form {
+  padding: 16px;
+  margin-bottom: 12px;
+}
+
+.hero-form-title {
+  font-size: 17px;
+  font-weight: 800;
+  margin-bottom: 12px;
+}
+
+.hero-variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.hero-pick-stage {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+  margin-bottom: 16px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(89, 196, 239, 0.18), rgba(255, 159, 67, 0.12));
+}
+
+.hero-stage-preview {
+  flex-shrink: 0;
+  display: inline-flex;
+  line-height: 0;
+  filter: drop-shadow(0 4px 8px rgba(34, 58, 84, 0.25));
+}
+
+.hero-stage-preview.pop {
+  animation: hero-pop 0.4s ease;
+}
+
+@keyframes hero-pop {
+  0% {
+    transform: scale(0.75) rotate(-4deg);
+  }
+  55% {
+    transform: scale(1.12) rotate(2deg);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.hero-stage-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hero-stage-label {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.hero-stage-hint {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.hero-variant {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 86px;
+  padding: 10px 6px 8px;
+  border-radius: 14px;
+  border: 2px solid transparent;
+  background: rgba(34, 58, 84, 0.06);
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.hero-variant:active {
+  transform: scale(0.95);
+}
+
+.hero-variant.selected {
+  border-color: var(--sea-deep);
+  background: rgba(43, 156, 216, 0.16);
+  box-shadow: 0 0 0 3px rgba(43, 156, 216, 0.25);
+  transform: scale(1.06);
+}
+
+.hero-variant.selected::after {
+  content: "✓";
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--success);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: var(--shadow);
+}
+
+.hero-variant span {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.hero-variant.selected span {
+  color: var(--ink);
+  font-weight: 700;
 }

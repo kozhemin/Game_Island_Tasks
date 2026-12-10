@@ -15,10 +15,84 @@ type PlaceOutcome struct {
 	UnlockedIsland string `json:"unlocked_island,omitempty"`
 }
 
+type BonusEntry struct {
+	ID        int64  `json:"id"`
+	Kind      string `json:"kind"`
+	Amount    int    `json:"amount"`
+	Basis     string `json:"basis"`
+	CreatedAt string `json:"created_at"`
+}
+
+// BonusSummary — показатели мотивационных бонусов, вычисляемые только из журналов и активных заявок.
+type BonusSummary struct {
+	Earned    int `json:"earned"`
+	Spent     int `json:"spent"`
+	Reserved  int `json:"reserved"`
+	Available int `json:"available"`
+}
+
+const bonusLedgerSumsQuery = `
+	SELECT
+		(SELECT COALESCE(SUM(amount), 0) FROM bonus_ledger WHERE kind = 'earn'),
+		(SELECT COALESCE(SUM(amount), 0) FROM bonus_ledger WHERE kind = 'spend')`
+
+const activeRequestsReserveQuery = `SELECT COALESCE(SUM(price_bonus), 0) FROM reward_requests WHERE status IN ('requested', 'scheduled')`
+
+func (s *Store) BonusSummary(ctx context.Context) (BonusSummary, error) {
+	var earned, spent, reserved int
+	if err := s.db.QueryRowContext(ctx, bonusLedgerSumsQuery).Scan(&earned, &spent); err != nil {
+		return BonusSummary{}, err
+	}
+	if err := s.db.QueryRowContext(ctx, activeRequestsReserveQuery).Scan(&reserved); err != nil {
+		return BonusSummary{}, err
+	}
+	available := earned - spent - reserved
+	if available < 0 {
+		available = 0
+	}
+	return BonusSummary{Earned: earned, Spent: spent, Reserved: reserved, Available: available}, nil
+}
+
+func (s *Store) bonusSummaryTx(ctx context.Context, tx *sql.Tx) (BonusSummary, error) {
+	var earned, spent, reserved int
+	if err := tx.QueryRowContext(ctx, bonusLedgerSumsQuery).Scan(&earned, &spent); err != nil {
+		return BonusSummary{}, err
+	}
+	if err := tx.QueryRowContext(ctx, activeRequestsReserveQuery).Scan(&reserved); err != nil {
+		return BonusSummary{}, err
+	}
+	available := earned - spent - reserved
+	if available < 0 {
+		available = 0
+	}
+	return BonusSummary{Earned: earned, Spent: spent, Reserved: reserved, Available: available}, nil
+}
+
+// BonusBalance возвращает доступный остаток бонусов: начисления минус траты минус резерв активных заявок.
 func (s *Store) BonusBalance(ctx context.Context) (int, error) {
-	var balance int
-	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(amount), 0) FROM bonus_ledger`).Scan(&balance)
-	return balance, err
+	summary, err := s.BonusSummary(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return summary.Available, nil
+}
+
+func (s *Store) ListBonusEntries(ctx context.Context) ([]BonusEntry, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, amount, basis, created_at FROM bonus_ledger ORDER BY id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	entries := make([]BonusEntry, 0)
+	for rows.Next() {
+		var entry BonusEntry
+		if err := rows.Scan(&entry.ID, &entry.Kind, &entry.Amount, &entry.Basis, &entry.CreatedAt); err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry)
+	}
+	return entries, rows.Err()
 }
 
 func awardIslandCompletion(ctx context.Context, tx *sql.Tx, islandID int64) (PlaceOutcome, error) {
@@ -39,9 +113,14 @@ func awardIslandCompletion(ctx context.Context, tx *sql.Tx, islandID int64) (Pla
 		return PlaceOutcome{}, nil
 	}
 
+	bonusAmount, err := islandBonusAmountTx(ctx, tx)
+	if err != nil {
+		return PlaceOutcome{}, err
+	}
+
 	result, err := tx.ExecContext(ctx,
-		`INSERT OR IGNORE INTO bonus_ledger (amount, basis, op_id) VALUES (?, ?, ?)`,
-		islandCompletionBonus, fmt.Sprintf("Остров «%s» полностью заставлен", name), fmt.Sprintf("island-full-%d", islandID))
+		`INSERT OR IGNORE INTO bonus_ledger (kind, amount, basis, op_id) VALUES ('earn', ?, ?, ?)`,
+		bonusAmount, fmt.Sprintf("Остров «%s» полностью заставлен", name), fmt.Sprintf("island-full-%d", islandID))
 	if err != nil {
 		return PlaceOutcome{}, err
 	}
@@ -53,7 +132,7 @@ func awardIslandCompletion(ctx context.Context, tx *sql.Tx, islandID int64) (Pla
 		return PlaceOutcome{}, nil
 	}
 
-	outcome := PlaceOutcome{BonusAwarded: true, BonusAmount: islandCompletionBonus}
+	outcome := PlaceOutcome{BonusAwarded: true, BonusAmount: bonusAmount}
 
 	var unlockedName string
 	err = tx.QueryRowContext(ctx, `

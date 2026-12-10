@@ -11,6 +11,7 @@ import (
 )
 
 const maxCommentRunes = 200
+const walletOpsLimit = 50
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var request struct {
@@ -89,17 +90,36 @@ func (s *Server) handleWallet(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	bonus, err := s.store.BonusBalance(r.Context())
+	summary, err := s.store.BonusSummary(r.Context())
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	operations, err := s.store.ListWalletOps(r.Context(), 50)
+	operations, err := s.store.ListWalletOps(r.Context(), walletOpsLimit)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"balance": balance, "bonus": bonus, "operations": operations})
+	operationsTotal, err := s.store.CountWalletOps(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	islandBonus, err := s.store.IslandBonusAmount(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"balance":             balance,
+		"bonus":               summary.Available,
+		"bonus_earned":        summary.Earned,
+		"bonus_spent":         summary.Spent,
+		"bonus_reserved":      summary.Reserved,
+		"island_bonus_amount": islandBonus,
+		"operations":          operations,
+		"operations_total":    operationsTotal,
+	})
 }
 
 func (s *Server) handleCatalog(w http.ResponseWriter, r *http.Request) {
@@ -265,6 +285,40 @@ func (s *Server) handleListTemplates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, templates)
+}
+
+func (s *Server) handleParentIsland(w http.ResponseWriter, r *http.Request) {
+	islands, err := s.store.ListAllIslands(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	items, err := s.store.ListChildItems(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"islands": islands, "items": items})
+}
+
+func (s *Server) handleParentBonuses(w http.ResponseWriter, r *http.Request) {
+	summary, err := s.store.BonusSummary(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	entries, err := s.store.ListBonusEntries(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"bonus":    summary.Available,
+		"earned":   summary.Earned,
+		"spent":    summary.Spent,
+		"reserved": summary.Reserved,
+		"entries":  entries,
+	})
 }
 
 type templateRequest struct {

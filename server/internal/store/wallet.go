@@ -40,3 +40,9 @@ func (s *Store) ListWalletOps(ctx context.Context, limit int) ([]WalletOp, error
 	}
 	return operations, rows.Err()
 }
+
+func (s *Store) CountWalletOps(ctx context.Context) (int, error) {
+	var total int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM wallet_operations`).Scan(&total)
+	return total, err
+}

@@ -1,5 +1,5 @@
 import "./styles.css";
-import { api, type Role } from "./api";
+import { api, ApiError, type Role } from "./api";
 import { setConnectionBanner } from "./ui";
 import { mountLogin } from "./screens/login";
 import { mountChild } from "./screens/child";
@@ -22,7 +22,12 @@ async function refresh(): Promise<void> {
   try {
     await current.refresh();
     setConnectionBanner(false);
-  } catch {
+  } catch (err) {
+    // Сессия заменена (например, импорт бэкапа) или истекла — на экран входа.
+    if (err instanceof ApiError && err.status === 401) {
+      void logout();
+      return;
+    }
     setConnectionBanner(true);
   }
 }

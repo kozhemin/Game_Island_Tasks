@@ -33,7 +33,27 @@ export interface WalletOp {
 export interface Wallet {
   balance: number;
   bonus: number;
+  bonus_earned: number;
+  bonus_spent: number;
+  bonus_reserved: number;
+  island_bonus_amount: number;
   operations: WalletOp[];
+  operations_total: number;
+}
+
+export interface FamilySettings {
+  island_bonus_amount: number;
+}
+
+export interface HeroStatus {
+  unlocked: boolean;
+  confirmed_count: number;
+  required_confirmations: number;
+  has_profile: boolean;
+  name: string;
+  appearance: string;
+  boat_unlocked: boolean;
+  last_island_id: number;
 }
 
 export interface PlaceResult {
@@ -69,6 +89,86 @@ export interface Island {
   theme: string;
   slot_count: number;
   sort_order: number;
+  unlocked: boolean;
+}
+
+export interface ParentIslandView {
+  islands: Island[];
+  items: ChildItem[];
+}
+
+export interface BonusEntry {
+  id: number;
+  kind: "earn" | "spend";
+  amount: number;
+  basis: string;
+  created_at: string;
+}
+
+export interface ParentBonuses {
+  bonus: number;
+  earned: number;
+  spent: number;
+  reserved: number;
+  entries: BonusEntry[];
+}
+
+export type RewardType = "experience" | "thing" | "digital" | "money" | "family" | "choice";
+
+export const REWARD_TYPE_LABELS: Record<RewardType, string> = {
+  experience: "Впечатление",
+  thing: "Вещь",
+  digital: "Цифровая покупка",
+  money: "Карманные деньги",
+  family: "Семейное занятие",
+  choice: "Право выбора",
+};
+
+export interface Reward {
+  id: number;
+  title: string;
+  description: string;
+  type: RewardType;
+  price_bonus: number;
+  conditions: string;
+  icon: string;
+  enabled: boolean;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+  has_active_request: boolean;
+  is_dream: boolean;
+}
+
+export type RewardRequestStatus = "requested" | "scheduled" | "fulfilled" | "cancelled";
+
+export interface RewardRequest {
+  id: number;
+  reward_id: number;
+  title: string;
+  type: RewardType;
+  conditions: string;
+  price_bonus: number;
+  status: RewardRequestStatus;
+  planned_date: string | null;
+  comment: string;
+  requested_at: string;
+  updated_at: string;
+}
+
+export interface DreamResponse {
+  dream: { reward: Reward } | null;
+}
+
+export interface RewardInput {
+  title: string;
+  description: string;
+  type: RewardType;
+  price_bonus: number;
+  conditions: string;
+  icon: string;
+  sort_order: number;
+  enabled: boolean;
 }
 
 export interface ConfirmResult {
@@ -103,13 +203,15 @@ export function newOpId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function request<T>(path: string, init?: { method?: string; body?: string }): Promise<T> {
+async function request<T>(path: string, init?: { method?: string; body?: BodyInit }): Promise<T> {
   let response: Response;
+  const headers: Record<string, string> = {};
+  if (!(init?.body instanceof FormData)) headers["Content-Type"] = "application/json";
   try {
     response = await fetch(path, {
       method: init?.method ?? "GET",
       credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: init?.body,
     });
   } catch {
@@ -178,4 +280,72 @@ export const api = {
 
   updateTemplate: (id: number, template: TaskTemplate) =>
     request<unknown>(`/api/parent/templates/${id}`, { method: "PUT", body: JSON.stringify(template) }),
+
+  parentIsland: () => request<ParentIslandView>("/api/parent/island"),
+
+  parentBonuses: () => request<ParentBonuses>("/api/parent/bonuses"),
+
+  rewards: () => request<Reward[]>("/api/rewards"),
+
+  dream: () => request<DreamResponse>("/api/dream"),
+
+  setDream: (rewardId: number) =>
+    request<DreamResponse>("/api/dream", { method: "POST", body: JSON.stringify({ reward_id: rewardId }) }),
+
+  requestReward: (rewardId: number, opId: string) =>
+    request<RewardRequest>("/api/rewards/requests", {
+      method: "POST",
+      body: JSON.stringify({ reward_id: rewardId, op_id: opId }),
+    }),
+
+  myRewardRequests: () => request<RewardRequest[]>("/api/rewards/requests"),
+
+  cancelMyRewardRequest: (id: number) =>
+    request<RewardRequest>(`/api/rewards/requests/${id}/cancel`, { method: "POST" }),
+
+  parentRewards: () => request<Reward[]>("/api/parent/rewards"),
+
+  createReward: (input: RewardInput) =>
+    request<Reward>("/api/parent/rewards", { method: "POST", body: JSON.stringify(input) }),
+
+  updateReward: (id: number, input: RewardInput) =>
+    request<unknown>(`/api/parent/rewards/${id}`, { method: "PUT", body: JSON.stringify(input) }),
+
+  parentRewardRequests: () => request<RewardRequest[]>("/api/parent/reward-requests"),
+
+  scheduleRewardRequest: (id: number, date: string, comment: string) =>
+    request<RewardRequest>(`/api/parent/reward-requests/${id}/schedule`, {
+      method: "POST",
+      body: JSON.stringify({ date, comment }),
+    }),
+
+  fulfillRewardRequest: (id: number) =>
+    request<RewardRequest>(`/api/parent/reward-requests/${id}/fulfill`, { method: "POST" }),
+
+  cancelRewardRequest: (id: number) =>
+    request<RewardRequest>(`/api/parent/reward-requests/${id}/cancel`, { method: "POST" }),
+
+  parentSettings: () => request<FamilySettings>("/api/parent/settings"),
+
+  hero: () => request<HeroStatus>("/api/hero"),
+
+  saveHero: (name: string, appearance: string) =>
+    request<HeroStatus>("/api/hero", { method: "PUT", body: JSON.stringify({ name, appearance }) }),
+
+  setHeroIsland: (islandId: number) =>
+    request<unknown>("/api/hero/island", { method: "POST", body: JSON.stringify({ island_id: islandId }) }),
+
+  updateSettings: (settings: FamilySettings) =>
+    request<unknown>("/api/parent/settings", { method: "PUT", body: JSON.stringify(settings) }),
+
+  importBackup: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<{ status: string; message: string }>("/api/parent/backup/import", {
+      method: "POST",
+      body: form,
+    });
+  },
 };
+
+export const backupExportUrl = "/api/parent/backup/export";

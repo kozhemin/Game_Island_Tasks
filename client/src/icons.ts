@@ -84,10 +84,70 @@ const ICONS: Record<string, string> = {
     '<circle cx="42" cy="36" r="3" fill="#81d4fa"/>' +
     '<ellipse cx="21" cy="44" rx="4.5" ry="2.5" fill="#90a4ae"/>' +
     '<polygon points="17.5,44 14,41.5 14,46.5" fill="#90a4ae"/>',
+  snowman:
+    '<line x1="23" y1="27" x2="11" y2="17" stroke="#8d6e63" stroke-width="3" stroke-linecap="round"/>' +
+    '<line x1="41" y1="27" x2="53" y2="18" stroke="#8d6e63" stroke-width="3" stroke-linecap="round"/>' +
+    '<circle cx="32" cy="47" r="13" fill="#ffffff" stroke="#d7e5ee" stroke-width="2"/>' +
+    '<circle cx="32" cy="29" r="9.5" fill="#ffffff" stroke="#d7e5ee" stroke-width="2"/>' +
+    '<circle cx="32" cy="14" r="7.5" fill="#ffffff" stroke="#d7e5ee" stroke-width="2"/>' +
+    '<rect x="25" y="20.5" width="14" height="4" rx="2" fill="#e74c3c"/>' +
+    '<circle cx="29.5" cy="12" r="1.4" fill="#33261a"/>' +
+    '<circle cx="34.5" cy="12" r="1.4" fill="#33261a"/>' +
+    '<polygon points="32,14.5 32,17 39,15.5" fill="#ff8a3d"/>' +
+    '<circle cx="32" cy="27" r="1.4" fill="#33261a"/>' +
+    '<circle cx="32" cy="32" r="1.4" fill="#33261a"/>',
+  penguin:
+    '<ellipse cx="17" cy="36" rx="4.5" ry="10" fill="#37474f"/>' +
+    '<ellipse cx="47" cy="36" rx="4.5" ry="10" fill="#37474f"/>' +
+    '<ellipse cx="32" cy="34" rx="14" ry="20" fill="#37474f"/>' +
+    '<ellipse cx="32" cy="38" rx="9" ry="13" fill="#fafafa"/>' +
+    '<ellipse cx="26" cy="53" rx="5.5" ry="2.5" fill="#ffa726"/>' +
+    '<ellipse cx="38" cy="53" rx="5.5" ry="2.5" fill="#ffa726"/>' +
+    '<circle cx="27" cy="24" r="2.4" fill="#ffffff"/>' +
+    '<circle cx="37" cy="24" r="2.4" fill="#ffffff"/>' +
+    '<circle cx="27" cy="24" r="1.1" fill="#263238"/>' +
+    '<circle cx="37" cy="24" r="1.1" fill="#263238"/>' +
+    '<polygon points="29,27.5 35,27.5 32,32" fill="#ffa726"/>',
+  walrus:
+    '<ellipse cx="36" cy="40" rx="21" ry="12" fill="#9c7b6c"/>' +
+    '<circle cx="19" cy="30" r="12" fill="#9c7b6c"/>' +
+    '<ellipse cx="38" cy="44" rx="14" ry="6.5" fill="#b5988a"/>' +
+    '<ellipse cx="50" cy="50" rx="7" ry="3.5" fill="#8a6d5f"/>' +
+    '<ellipse cx="28" cy="51" rx="7" ry="3.5" fill="#8a6d5f"/>' +
+    '<ellipse cx="16" cy="34" rx="7.5" ry="4.5" fill="#b5988a"/>' +
+    '<rect x="11.5" y="37" width="3" height="12" rx="1.2" fill="#fafafa"/>' +
+    '<rect x="18" y="37" width="3" height="10" rx="1.2" fill="#fafafa"/>' +
+    '<circle cx="15" cy="26" r="1.6" fill="#33261a"/>' +
+    '<ellipse cx="16" cy="32.5" rx="2.6" ry="1.8" fill="#33261a"/>',
+  icehut:
+    '<path d="M8 50 A24 24 0 0 1 56 50 Z" fill="#dcedf7"/>' +
+    '<line x1="11.5" y1="38" x2="52.5" y2="38" stroke="#a9cfe3" stroke-width="2"/>' +
+    '<line x1="20" y1="38" x2="20" y2="50" stroke="#a9cfe3" stroke-width="2"/>' +
+    '<line x1="32" y1="38" x2="32" y2="50" stroke="#a9cfe3" stroke-width="2"/>' +
+    '<line x1="44" y1="38" x2="44" y2="50" stroke="#a9cfe3" stroke-width="2"/>' +
+    '<line x1="26" y1="29" x2="26" y2="38" stroke="#a9cfe3" stroke-width="2"/>' +
+    '<line x1="38" y1="29" x2="38" y2="38" stroke="#a9cfe3" stroke-width="2"/>' +
+    '<path d="M24 50 A8 8 0 0 1 40 50 Z" fill="#5d8aa8"/>',
   fallback: '<circle cx="32" cy="32" r="18" fill="#b0bec5"/>',
 };
 
 export function itemIcon(kind: string, size = 56): string {
   const body = ICONS[kind] ?? ICONS.fallback;
   return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${body}</svg>`;
+}
+
+export function calendarIcon(size = 18): string {
+  return (
+    `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">` +
+    '<rect x="3" y="5" width="18" height="16" rx="3" fill="#ffffff" stroke="#2b9cd8" stroke-width="2"/>' +
+    '<rect x="3" y="5" width="18" height="6" rx="3" fill="#2b9cd8"/>' +
+    '<rect x="3" y="8" width="18" height="3" fill="#2b9cd8"/>' +
+    '<line x1="8" y1="2" x2="8" y2="7" stroke="#223a54" stroke-width="2" stroke-linecap="round"/>' +
+    '<line x1="16" y1="2" x2="16" y2="7" stroke="#223a54" stroke-width="2" stroke-linecap="round"/>' +
+    '<circle cx="8.5" cy="15" r="1.4" fill="#ff9f43"/>' +
+    '<circle cx="12" cy="15" r="1.4" fill="#cdd8e3"/>' +
+    '<circle cx="15.5" cy="15" r="1.4" fill="#cdd8e3"/>' +
+    '<circle cx="8.5" cy="18.5" r="1.4" fill="#cdd8e3"/>' +
+    "</svg>"
+  );
 }

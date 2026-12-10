@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,14 +37,14 @@ func TestSeedData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog) != 10 {
-		t.Fatalf("в каталоге %d предметов, ожидалось 10", len(catalog))
+	if len(catalog) != 14 {
+		t.Fatalf("в каталоге %d предметов, ожидалось 14", len(catalog))
 	}
 	kinds := make(map[string]bool)
 	for _, item := range catalog {
 		kinds[item.Kind] = true
 	}
-	for _, kind := range []string{"garden", "cat", "dog", "hut"} {
+	for _, kind := range []string{"garden", "cat", "dog", "hut", "snowman", "penguin", "walrus", "icehut"} {
 		if !kinds[kind] {
 			t.Fatalf("в каталоге нет предмета с типом %q", kind)
 		}
@@ -120,6 +121,27 @@ func TestIslandsSeed(t *testing.T) {
 	}
 	if island.Theme != "tropical" || island.SlotCount != 16 || !island.Enabled {
 		t.Fatalf("атрибуты острова: %+v", island)
+	}
+	if !island.Unlocked {
+		t.Fatal("главный остров должен быть открыт")
+	}
+
+	all, err := gameStore.ListAllIslands(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("всего островов %d, ожидалось 2", len(all))
+	}
+	ice := all[1]
+	if ice.Key != "ice" || ice.Name != "Ледяной остров" || ice.Theme != "ice" {
+		t.Fatalf("ледяной остров: %+v", ice)
+	}
+	if ice.SlotCount != 16 || !ice.Enabled {
+		t.Fatalf("атрибуты ледяного острова: %+v", ice)
+	}
+	if ice.Unlocked {
+		t.Fatal("ледяной остров должен быть закрыт до заполнения главного")
 	}
 }
 
@@ -428,6 +450,36 @@ func TestPurchaseFlow(t *testing.T) {
 	}
 }
 
+func TestWalletOpsLimitAndCount(t *testing.T) {
+	gameStore := newTestStore(t)
+	ctx := context.Background()
+
+	for i := 0; i < 60; i++ {
+		if _, err := gameStore.db.Exec(`INSERT INTO wallet_operations (kind, amount, basis) VALUES ('earn', 1, 'тестовое начисление')`); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	operations, err := gameStore.ListWalletOps(ctx, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(operations) != 50 {
+		t.Fatalf("операций %d, ожидалось 50", len(operations))
+	}
+	if operations[0].ID <= operations[49].ID {
+		t.Fatal("операции должны идти от новых к старым")
+	}
+
+	total, err := gameStore.CountWalletOps(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 60 {
+		t.Fatalf("всего операций %d, ожидалось 60", total)
+	}
+}
+
 func TestPlacement(t *testing.T) {
 	gameStore := newTestStore(t)
 	ctx := context.Background()
@@ -495,15 +547,15 @@ func TestCatalogPerIsland(t *testing.T) {
 	giveCoins(t, gameStore, 500)
 
 	if _, err := gameStore.db.Exec(
-		`INSERT INTO islands (key, name, theme, slot_count, sort_order) VALUES ('ice', 'Ледяной остров', 'ice', 8, 2)`); err != nil {
+		`INSERT INTO islands (key, name, theme, slot_count, sort_order) VALUES ('north', 'Северный остров', 'ice', 8, 3)`); err != nil {
 		t.Fatal(err)
 	}
-	var iceID int64
-	if err := gameStore.db.QueryRow(`SELECT id FROM islands WHERE key = 'ice'`).Scan(&iceID); err != nil {
+	var northID int64
+	if err := gameStore.db.QueryRow(`SELECT id FROM islands WHERE key = 'north'`).Scan(&northID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := gameStore.db.Exec(
-		`INSERT INTO catalog_items (island_id, name, price, kind) VALUES (?, 'Пингвин', 40, 'penguin')`, iceID); err != nil {
+		`INSERT INTO catalog_items (island_id, name, price, kind) VALUES (?, 'Пингвин', 40, 'penguin')`, northID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -515,35 +567,35 @@ func TestCatalogPerIsland(t *testing.T) {
 		t.Fatalf("островов %d, ожидалось 2", len(islands))
 	}
 
-	iceCatalog, err := gameStore.ListCatalog(ctx, iceID)
+	northCatalog, err := gameStore.ListCatalog(ctx, northID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(iceCatalog) != 1 || iceCatalog[0].Name != "Пингвин" {
-		t.Fatalf("каталог ледяного острова: %+v", iceCatalog)
+	if len(northCatalog) != 1 || northCatalog[0].Name != "Пингвин" {
+		t.Fatalf("каталог северного острова: %+v", northCatalog)
 	}
-	if iceCatalog[0].IslandID != iceID {
-		t.Fatalf("предмет каталога привязан к острову %d, ожидался %d", iceCatalog[0].IslandID, iceID)
+	if northCatalog[0].IslandID != northID {
+		t.Fatalf("предмет каталога привязан к острову %d, ожидался %d", northCatalog[0].IslandID, northID)
 	}
 
 	all, err := gameStore.ListCatalog(ctx, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 11 {
-		t.Fatalf("всего предметов %d, ожидалось 11", len(all))
+	if len(all) != 15 {
+		t.Fatalf("всего предметов %d, ожидалось 15", len(all))
 	}
 
-	penguin, err := gameStore.Purchase(ctx, iceCatalog[0].ID, "op-ice-1")
+	penguin, err := gameStore.Purchase(ctx, northCatalog[0].ID, "op-ice-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if penguin.IslandID != iceID {
-		t.Fatalf("купленный предмет привязан к острову %d, ожидался %d", penguin.IslandID, iceID)
+	if penguin.IslandID != northID {
+		t.Fatalf("купленный предмет привязан к острову %d, ожидался %d", penguin.IslandID, northID)
 	}
 
 	if _, err := gameStore.PlaceItem(ctx, penguin.ID, 8); err != nil {
-		t.Fatalf("размещение на последнем месте ледяного острова: %v", err)
+		t.Fatalf("размещение на последнем месте северного острова: %v", err)
 	}
 	if _, err := gameStore.PlaceItem(ctx, penguin.ID, 9); !errors.Is(err, ErrSlotOutOfRange) {
 		t.Fatalf("место за пределами slot_count должно отклоняться, получено %v", err)
@@ -573,10 +625,6 @@ func TestIslandCompletionBonus(t *testing.T) {
 	ctx := context.Background()
 	giveCoins(t, gameStore, 1000)
 
-	if _, err := gameStore.db.Exec(
-		`INSERT INTO islands (key, name, theme, slot_count, sort_order, unlocked) VALUES ('ice', 'Ледяной остров', 'ice', 8, 2, 0)`); err != nil {
-		t.Fatal(err)
-	}
 	visible, err := gameStore.ListIslands(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -622,6 +670,14 @@ func TestIslandCompletionBonus(t *testing.T) {
 	}
 	if bonus != 500 {
 		t.Fatalf("бонус %d, ожидалось 500", bonus)
+	}
+
+	entries, err := gameStore.ListBonusEntries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Amount != 500 || !strings.Contains(entries[0].Basis, "Главный остров") {
+		t.Fatalf("журнал бонусов: %+v", entries)
 	}
 
 	if err := gameStore.StashItem(ctx, lastItemID); err != nil {

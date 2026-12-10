@@ -38,6 +38,17 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/items/{id}/place", s.requireRole(auth.RoleChild, s.handlePlaceItem))
 	mux.HandleFunc("POST /api/items/{id}/stash", s.requireRole(auth.RoleChild, s.handleStashItem))
 
+	mux.HandleFunc("GET /api/rewards", s.requireRole(auth.RoleChild, s.handleListRewards))
+	mux.HandleFunc("POST /api/rewards/requests", s.requireRole(auth.RoleChild, s.handleCreateRewardRequest))
+	mux.HandleFunc("GET /api/rewards/requests", s.requireRole(auth.RoleChild, s.handleListMyRewardRequests))
+	mux.HandleFunc("POST /api/rewards/requests/{id}/cancel", s.requireRole(auth.RoleChild, s.handleCancelOwnRewardRequest))
+	mux.HandleFunc("GET /api/dream", s.requireRole(auth.RoleChild, s.handleGetDream))
+	mux.HandleFunc("POST /api/dream", s.requireRole(auth.RoleChild, s.handleSetDream))
+
+	mux.HandleFunc("GET /api/hero", s.requireRole(auth.RoleChild, s.handleGetHero))
+	mux.HandleFunc("PUT /api/hero", s.requireRole(auth.RoleChild, s.handleSaveHero))
+	mux.HandleFunc("POST /api/hero/island", s.requireRole(auth.RoleChild, s.handleSetHeroIsland))
+
 	mux.HandleFunc("GET /api/parent/tasks/pending", s.requireRole(auth.RoleParent, s.handlePendingTasks))
 	mux.HandleFunc("GET /api/parent/history", s.requireRole(auth.RoleParent, s.handleHistory))
 	mux.HandleFunc("POST /api/parent/tasks/{id}/confirm", s.requireRole(auth.RoleParent, s.handleConfirmTask))
@@ -45,6 +56,21 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/parent/templates", s.requireRole(auth.RoleParent, s.handleListTemplates))
 	mux.HandleFunc("POST /api/parent/templates", s.requireRole(auth.RoleParent, s.handleCreateTemplate))
 	mux.HandleFunc("PUT /api/parent/templates/{id}", s.requireRole(auth.RoleParent, s.handleUpdateTemplate))
+	mux.HandleFunc("GET /api/parent/island", s.requireRole(auth.RoleParent, s.handleParentIsland))
+	mux.HandleFunc("GET /api/parent/bonuses", s.requireRole(auth.RoleParent, s.handleParentBonuses))
+
+	mux.HandleFunc("GET /api/parent/rewards", s.requireRole(auth.RoleParent, s.handleParentRewards))
+	mux.HandleFunc("POST /api/parent/rewards", s.requireRole(auth.RoleParent, s.handleCreateReward))
+	mux.HandleFunc("PUT /api/parent/rewards/{id}", s.requireRole(auth.RoleParent, s.handleUpdateReward))
+	mux.HandleFunc("GET /api/parent/reward-requests", s.requireRole(auth.RoleParent, s.handleParentRewardRequests))
+	mux.HandleFunc("POST /api/parent/reward-requests/{id}/schedule", s.requireRole(auth.RoleParent, s.handleScheduleRewardRequest))
+	mux.HandleFunc("POST /api/parent/reward-requests/{id}/fulfill", s.requireRole(auth.RoleParent, s.handleFulfillRewardRequest))
+	mux.HandleFunc("POST /api/parent/reward-requests/{id}/cancel", s.requireRole(auth.RoleParent, s.handleCancelRewardRequest))
+
+	mux.HandleFunc("GET /api/parent/settings", s.requireRole(auth.RoleParent, s.handleGetSettings))
+	mux.HandleFunc("PUT /api/parent/settings", s.requireRole(auth.RoleParent, s.handlePutSettings))
+	mux.HandleFunc("GET /api/parent/backup/export", s.requireRole(auth.RoleParent, s.handleExportBackup))
+	mux.HandleFunc("POST /api/parent/backup/import", s.requireRole(auth.RoleParent, s.handleImportBackup))
 }
 
 func (s *Server) requireAny(next http.HandlerFunc) http.HandlerFunc {
@@ -115,6 +141,14 @@ func writeStoreError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "Не найдено")
 	case errors.Is(err, store.ErrInsufficientFunds):
 		writeError(w, http.StatusBadRequest, "Недостаточно монет")
+	case errors.Is(err, store.ErrInsufficientBonus):
+		writeError(w, http.StatusBadRequest, "Недостаточно бонусов для этой награды")
+	case errors.Is(err, store.ErrRewardDisabled):
+		writeError(w, http.StatusConflict, "Награда отключена родителем — попросите выбрать другую")
+	case errors.Is(err, store.ErrActiveRequest):
+		writeError(w, http.StatusConflict, "По этой награде уже есть активная заявка")
+	case errors.Is(err, store.ErrHeroLocked):
+		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, store.ErrSlotTaken):
 		writeError(w, http.StatusConflict, "Это место уже занято")
 	case errors.Is(err, store.ErrSlotOutOfRange),

@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	_ "time/tzdata"
@@ -42,7 +43,16 @@ func main() {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	})
-	mux.Handle("/", http.FileServerFS(dist))
+	fileServer := http.FileServerFS(dist)
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Имя index.html не хешируется: без no-cache устройство могло бы оставить старую сборку после обновления.
+		if strings.HasPrefix(r.URL.Path, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		fileServer.ServeHTTP(w, r)
+	}))
 
 	log.Printf("Остров дел: сервер запущен на http://localhost:%s, данные в %s", cfg.Port, cfg.DataDir)
 	log.Fatal(http.ListenAndServe(":"+cfg.Port, mux))

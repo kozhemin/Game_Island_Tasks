@@ -23,11 +23,15 @@ var migrationsFS embed.FS
 var (
 	ErrNotFound          = errors.New("не найдено")
 	ErrInsufficientFunds = errors.New("недостаточно монет")
+	ErrInsufficientBonus = errors.New("недостаточно бонусов")
 	ErrSlotTaken         = errors.New("это место уже занято")
 	ErrSlotOutOfRange    = errors.New("номер места вне диапазона острова")
 	ErrWrongStatus       = errors.New("недопустимое состояние задания")
 	ErrPastDate          = errors.New("задание за прошлый день отправить нельзя")
 	ErrInvalidInput      = errors.New("неверные данные")
+	ErrRewardDisabled    = errors.New("награда отключена родителем")
+	ErrActiveRequest     = errors.New("по этой награде уже есть активная заявка")
+	ErrHeroLocked        = errors.New("герой ещё не открыт")
 )
 
 const (
@@ -35,11 +39,17 @@ const (
 	StatusPending   = "pending"
 	StatusConfirmed = "confirmed"
 
+	RequestRequested = "requested"
+	RequestScheduled = "scheduled"
+	RequestFulfilled = "fulfilled"
+	RequestCancelled = "cancelled"
+
 	SlotMin = 1
 )
 
 type Store struct {
-	db *sql.DB
+	db      *sql.DB
+	dataDir string
 }
 
 func Open(dataDir string) (*Store, error) {
@@ -60,7 +70,7 @@ func Open(dataDir string) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db: db}, nil
+	return &Store{db: db, dataDir: dataDir}, nil
 }
 
 func (s *Store) Close() error {

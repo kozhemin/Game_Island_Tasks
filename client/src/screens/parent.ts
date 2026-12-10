@@ -1,24 +1,73 @@
 import {
   api,
+  backupExportUrl,
   errorMessage,
+  REWARD_TYPE_LABELS,
+  type ChildItem,
   type DailyTask,
+  type FamilySettings,
+  type ParentBonuses,
+  type ParentIslandView,
+  type Reward,
+  type RewardInput,
+  type RewardRequest,
   type TaskTemplate,
   type WalletOp,
 } from "../api";
-import { escapeHtml, formatDate, formatDateTime, showToast } from "../ui";
+import { itemIcon } from "../icons";
+import { createIsland, type IslandHandle } from "../island";
+import { confirmDialog, escapeHtml, formatDate, formatDateTime, showToast } from "../ui";
 
-type ParentTab = "queue" | "history" | "templates";
+type ParentTab = "queue" | "history" | "templates" | "island" | "rewards" | "settings";
 
 const DAY_NAMES = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+
+const REWARD_REQUEST_STATUS_LABELS: Record<string, string> = {
+  requested: "Запрошено ребёнком",
+  scheduled: "Согласовано",
+  fulfilled: "Выдано",
+  cancelled: "Отменено",
+};
+
+const ICON_PRESETS = [
+  "🍦",
+  "🍔",
+  "🎬",
+  "🎡",
+  "🧩",
+  "📚",
+  "💰",
+  "🎮",
+  "🎨",
+  "⚽",
+  "🏖️",
+  "🎁",
+  "✨",
+  "🎪",
+  "👨‍👩‍👧",
+  "🚲",
+];
 
 export function mountParent(root: HTMLElement, onLogout: () => void) {
   let tab: ParentTab = "queue";
   let pending: DailyTask[] = [];
   let history: DailyTask[] = [];
   let operations: WalletOp[] = [];
+  let operationsTotal = 0;
   let templates: TaskTemplate[] = [];
   let editing: TaskTemplate | null = null;
   let rejectingId: number | null = null;
+  let islandView: ParentIslandView | null = null;
+  let parentIslandId: number | null = null;
+  let islandHandle: IslandHandle | null = null;
+  let renderedIslandKey: string | null = null;
+  let bonuses: ParentBonuses = { bonus: 0, earned: 0, spent: 0, reserved: 0, entries: [] };
+  let rewards: Reward[] = [];
+  let rewardRequests: RewardRequest[] = [];
+  let editingReward: (RewardInput & { id: number }) | null = null;
+  let schedulingRequestId: number | null = null;
+  let settings: FamilySettings | null = null;
+  let importingBackup = false;
 
   root.innerHTML = `
     <div class="screen parent-screen">
@@ -30,6 +79,9 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
         <button class="tab" data-tab="queue" type="button">Очередь <span class="badge hidden" id="queue-badge">0</span></button>
         <button class="tab" data-tab="history" type="button">История</button>
         <button class="tab" data-tab="templates" type="button">Шаблоны</button>
+        <button class="tab" data-tab="island" type="button">Остров</button>
+        <button class="tab" data-tab="rewards" type="button">Награды <span class="badge hidden" id="rewards-badge">0</span></button>
+        <button class="tab" data-tab="settings" type="button">Настройки</button>
       </nav>
       <main class="content" id="tab-content"><p class="empty">Загрузка…</p></main>
     </div>`;
@@ -43,21 +95,42 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
   });
 
   function uiBusy(): boolean {
-    return editing !== null || rejectingId !== null;
+    return (
+      editing !== null ||
+      rejectingId !== null ||
+      editingReward !== null ||
+      schedulingRequestId !== null ||
+      importingBackup
+    );
   }
 
   async function refresh(): Promise<void> {
     if (uiBusy()) return;
-    const [nextPending, nextHistory, nextWallet, nextTemplates] = await Promise.all([
-      api.pendingTasks(),
-      api.history(),
-      api.wallet(),
-      api.templates(),
-    ]);
+    const [nextPending, nextHistory, nextWallet, nextTemplates, nextIslandView, nextBonuses, nextRewards, nextRewardRequests, nextSettings] =
+      await Promise.all([
+        api.pendingTasks(),
+        api.history(),
+        api.wallet(),
+        api.templates(),
+        api.parentIsland(),
+        api.parentBonuses(),
+        api.parentRewards(),
+        api.parentRewardRequests(),
+        api.parentSettings(),
+      ]);
     pending = nextPending;
     history = nextHistory;
     operations = nextWallet.operations;
+    operationsTotal = nextWallet.operations_total;
     templates = nextTemplates;
+    islandView = nextIslandView;
+    bonuses = nextBonuses;
+    rewards = nextRewards;
+    rewardRequests = nextRewardRequests;
+    settings = nextSettings;
+    if (parentIslandId === null || !islandView.islands.some((island) => island.id === parentIslandId)) {
+      parentIslandId = islandView.islands.find((island) => island.unlocked)?.id ?? islandView.islands[0]?.id ?? null;
+    }
     renderAll();
   }
 
@@ -68,12 +141,28 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     const badge = root.querySelector("#queue-badge")!;
     badge.textContent = String(pending.length);
     badge.classList.toggle("hidden", pending.length === 0);
+    const activeRequests = rewardRequests.filter(
+      (request) => request.status === "requested" || request.status === "scheduled",
+    );
+    const rewardsBadge = root.querySelector("#rewards-badge")!;
+    rewardsBadge.textContent = String(activeRequests.length);
+    rewardsBadge.classList.toggle("hidden", activeRequests.length === 0);
+
+    if (tab !== "island") {
+      destroyIsland();
+    }
 
     const content = root.querySelector<HTMLElement>("#tab-content")!;
     if (tab === "queue") {
       renderQueue(content);
     } else if (tab === "history") {
       renderHistory(content);
+    } else if (tab === "island") {
+      renderIslandView(content);
+    } else if (tab === "rewards") {
+      renderRewards(content);
+    } else if (tab === "settings") {
+      renderSettings(content);
     } else {
       renderTemplates(content);
     }
@@ -188,7 +277,37 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
             )
             .join("");
 
-    content.innerHTML = `<h2 class="section-title">Задания</h2>${taskRows}<h2 class="section-title">Движение монет</h2>${opRows}`;
+    const bonusRows =
+      bonuses.entries.length === 0
+        ? `<p class="empty">Пока нет: бонусы начисляются за полностью заставленные острова.</p>`
+        : bonuses.entries
+            .map(
+              (entry) => `
+                <div class="card hist-item">
+                  <div class="hist-row">
+                    <span class="hist-amount ${entry.kind}">${entry.kind === "earn" ? "+" : "−"}${entry.amount}</span>
+                    <span class="hist-basis">${escapeHtml(entry.basis)}</span>
+                    <span class="hist-date">${formatDateTime(entry.created_at)}</span>
+                  </div>
+                </div>`,
+            )
+            .join("");
+
+    const opNote =
+      operationsTotal > operations.length
+        ? `<p class="hist-note">Показаны последние ${operations.length} операций · всего ${operationsTotal}</p>`
+        : "";
+
+    content.innerHTML = `
+      <div class="bonus-stats">
+        <div class="bonus-stat"><span class="bonus-stat-label">Заработано</span><span class="bonus-stat-value">${bonuses.earned}</span></div>
+        <div class="bonus-stat"><span class="bonus-stat-label">Потрачено</span><span class="bonus-stat-value">${bonuses.spent}</span></div>
+        <div class="bonus-stat"><span class="bonus-stat-label">В резерве</span><span class="bonus-stat-value">${bonuses.reserved}</span></div>
+        <div class="bonus-stat highlight"><span class="bonus-stat-label">Доступно</span><span class="bonus-stat-value">${bonuses.bonus}</span></div>
+      </div>
+      <h2 class="section-title">Бонусы за прохождение локаций и обмены</h2>${bonusRows}
+      <h2 class="section-title">Задания</h2>${taskRows}
+      <h2 class="section-title">Движение монет</h2>${opNote}${opRows}`;
   }
 
   function statusLabel(status: string): string {
@@ -370,5 +489,581 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     }
   }
 
-  return { refresh };
+  function renderRewards(content: HTMLElement): void {
+    if (editingReward !== null) {
+      renderRewardForm(content, editingReward);
+      return;
+    }
+
+    const active = rewardRequests.filter(
+      (request) => request.status === "requested" || request.status === "scheduled",
+    );
+    const finished = rewardRequests.filter(
+      (request) => request.status === "fulfilled" || request.status === "cancelled",
+    );
+
+    const activeSection =
+      active.length === 0
+        ? `<p class="empty">Активных заявок нет.</p>`
+        : active.map(rewardRequestCard).join("");
+    const finishedSection =
+      finished.length === 0
+        ? ""
+        : `<h2 class="section-title">История обменов</h2>${finished.map(rewardRequestCard).join("")}`;
+
+    const catalog =
+      rewards.length === 0
+        ? `<p class="empty">Наград пока нет. Создайте первую — например, мороженое или поход в кино.</p>`
+        : rewards.map(rewardCard).join("");
+
+    content.innerHTML = `
+      <button class="btn btn-primary btn-wide" id="btn-new-reward" type="button">Новая награда</button>
+      <h2 class="section-title">Заявки ребёнка</h2>
+      <div class="my-requests">${activeSection}</div>
+      ${finishedSection}
+      <h2 class="section-title">Каталог наград</h2>
+      <div class="reward-grid">${catalog}</div>`;
+
+    content.querySelector("#btn-new-reward")!.addEventListener("click", () => {
+      editingReward = {
+        id: 0,
+        title: "",
+        description: "",
+        type: "experience",
+        price_bonus: 100,
+        conditions: "",
+        icon: "✨",
+        sort_order: rewards.length + 1,
+        enabled: true,
+      };
+      renderAll();
+    });
+
+    bindRewardRequestActions(content);
+    bindRewardCatalogActions(content);
+  }
+
+  function bindRewardRequestActions(content: HTMLElement): void {
+    content.querySelectorAll<HTMLButtonElement>("[data-schedule-request]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        schedulingRequestId = Number(btn.dataset.scheduleRequest);
+        renderAll();
+        root.querySelector<HTMLInputElement>("#schedule-date")?.focus();
+      });
+    });
+    content.querySelector("[data-schedule-cancel]")?.addEventListener("click", () => {
+      schedulingRequestId = null;
+      renderAll();
+    });
+    content.querySelectorAll<HTMLButtonElement>("[data-schedule-send]").forEach((btn) => {
+      btn.addEventListener("click", () => void sendSchedule(Number(btn.dataset.scheduleSend)));
+    });
+    content.querySelectorAll<HTMLButtonElement>("[data-fulfill-request]").forEach((btn) => {
+      btn.addEventListener("click", () => void fulfillRequest(Number(btn.dataset.fulfillRequest)));
+    });
+    content.querySelectorAll<HTMLButtonElement>("[data-cancel-parent-request]").forEach((btn) => {
+      btn.addEventListener("click", () => void cancelParentRequest(Number(btn.dataset.cancelParentRequest)));
+    });
+  }
+
+  function rewardRequestCard(request: RewardRequest): string {
+    const scheduleForm =
+      schedulingRequestId === request.id
+        ? `<div class="reject-form">
+            <label class="field">
+              <span class="field-label">Предполагаемая дата</span>
+              <input class="input" id="schedule-date" type="date" />
+            </label>
+            <label class="field">
+              <span class="field-label">Комментарий ребёнку</span>
+              <textarea class="input" id="schedule-comment" rows="2" maxlength="200" placeholder="Например: в субботу пойдём вместе"></textarea>
+            </label>
+            <div class="row-buttons">
+              <button class="btn btn-primary" data-schedule-send="${request.id}" type="button">Согласовать</button>
+              <button class="btn btn-ghost" data-schedule-cancel type="button">Отмена</button>
+            </div>
+          </div>`
+        : "";
+    const planNote =
+      request.status === "scheduled" && (request.planned_date || request.comment)
+        ? `<div class="task-comment">Согласовано${request.planned_date ? ` примерно на ${formatDate(request.planned_date)}` : ""}${request.comment ? ` · ${escapeHtml(request.comment)}` : ""}</div>`
+        : "";
+    const conditions = request.conditions
+      ? `<div class="reward-conditions">Условия: ${escapeHtml(request.conditions)}</div>`
+      : "";
+
+    let actions = "";
+    if (request.status === "requested") {
+      actions = `
+        <div class="row-buttons">
+          <button class="btn btn-primary" data-schedule-request="${request.id}" type="button">Согласовать</button>
+          <button class="btn btn-ghost" data-fulfill-request="${request.id}" type="button">Выдано</button>
+          <button class="btn btn-ghost" data-cancel-parent-request="${request.id}" type="button">Отменить</button>
+        </div>`;
+    } else if (request.status === "scheduled") {
+      actions = `
+        <div class="row-buttons">
+          <button class="btn btn-primary" data-fulfill-request="${request.id}" type="button">Выдано</button>
+          <button class="btn btn-ghost" data-cancel-parent-request="${request.id}" type="button">Отменить</button>
+        </div>`;
+    }
+
+    return `
+      <div class="card request-card">
+        <div class="request-head">
+          <span class="request-title">${escapeHtml(request.title)}</span>
+          <span class="request-price"><span class="gem"></span>${request.price_bonus}</span>
+          <span class="task-status ${request.status}">${escapeHtml(REWARD_REQUEST_STATUS_LABELS[request.status] ?? request.status)}</span>
+        </div>
+        ${conditions}${planNote}${scheduleForm}${actions}
+      </div>`;
+  }
+
+  async function sendSchedule(id: number): Promise<void> {
+    const dateEl = root.querySelector<HTMLInputElement>("#schedule-date");
+    const commentEl = root.querySelector<HTMLTextAreaElement>("#schedule-comment");
+    const date = dateEl ? dateEl.value : "";
+    const comment = commentEl ? commentEl.value.trim() : "";
+    try {
+      await api.scheduleRewardRequest(id, date, comment);
+      schedulingRequestId = null;
+      showToast("Заявка согласована");
+      await refresh();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  async function fulfillRequest(id: number): Promise<void> {
+    const request = rewardRequests.find((candidate) => candidate.id === id);
+    if (!request) return;
+    const confirmed = await confirmDialog(
+      `Выдать «${request.title}» и списать ${request.price_bonus} бонусов? После выдачи заявку нельзя изменить.`,
+      "Подтвердить выдачу",
+    );
+    if (!confirmed) return;
+    try {
+      await api.fulfillRewardRequest(id);
+      showToast(`Награда выдана: «${request.title}»`);
+      await refresh();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  async function cancelParentRequest(id: number): Promise<void> {
+    const confirmed = await confirmDialog("Отменить заявку? Зарезервированные бонусы вернутся ребёнку.", "Отменить заявку");
+    if (!confirmed) return;
+    try {
+      await api.cancelRewardRequest(id);
+      showToast("Заявка отменена");
+      await refresh();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  function rewardCard(reward: Reward): string {
+    const dreamMark = reward.is_dream ? `<span class="dream-badge">⭐ Мечта ребёнка</span>` : "";
+    const activeNote = reward.has_active_request
+      ? `<div class="task-comment">Есть активная заявка ребёнка</div>`
+      : "";
+    return `
+      <div class="card reward-card${reward.enabled ? "" : " tpl-disabled"}">
+        <div class="reward-head">
+          <span class="reward-icon">${escapeHtml(reward.icon || "✨")}</span>
+          <div class="reward-titles">
+            <span class="reward-name">${escapeHtml(reward.title)}</span>
+            <span class="reward-type">${escapeHtml(REWARD_TYPE_LABELS[reward.type] ?? reward.type)}</span>
+          </div>
+          <span class="reward-price"><span class="gem"></span>${reward.price_bonus}</span>
+        </div>
+        ${dreamMark}${activeNote}
+        <div class="reward-foot">
+          <label class="switch">
+            <input type="checkbox" data-toggle-reward="${reward.id}" ${reward.enabled ? "checked" : ""} />
+            <span class="slider"></span>
+          </label>
+          <button class="btn btn-ghost" data-edit-reward="${reward.id}" type="button">Изменить</button>
+        </div>
+      </div>`;
+  }
+
+  function bindRewardCatalogActions(content: HTMLElement): void {
+    content.querySelectorAll<HTMLInputElement>("[data-toggle-reward]").forEach((input) => {
+      input.addEventListener("change", () => void toggleReward(Number(input.dataset.toggleReward), input.checked));
+    });
+    content.querySelectorAll<HTMLButtonElement>("[data-edit-reward]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const reward = rewards.find((candidate) => candidate.id === Number(btn.dataset.editReward));
+        if (reward) {
+          editingReward = {
+            id: reward.id,
+            title: reward.title,
+            description: reward.description,
+            type: reward.type,
+            price_bonus: reward.price_bonus,
+            conditions: reward.conditions,
+            icon: reward.icon,
+            sort_order: reward.sort_order,
+            enabled: reward.enabled,
+          };
+          renderAll();
+        }
+      });
+    });
+  }
+
+  async function toggleReward(id: number, enabled: boolean): Promise<void> {
+    const reward = rewards.find((candidate) => candidate.id === id);
+    if (!reward) return;
+    try {
+      await api.updateReward(id, {
+        title: reward.title,
+        description: reward.description,
+        type: reward.type,
+        price_bonus: reward.price_bonus,
+        conditions: reward.conditions,
+        icon: reward.icon,
+        sort_order: reward.sort_order,
+        enabled,
+      });
+      showToast(enabled ? "Награда включена" : "Награда отключена — новые заявки по ней закрыты");
+      await refresh();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  function renderRewardForm(content: HTMLElement, reward: RewardInput & { id: number }): void {
+    const typeOptions = (Object.keys(REWARD_TYPE_LABELS) as Array<keyof typeof REWARD_TYPE_LABELS>)
+      .map(
+        (value) =>
+          `<option value="${value}" ${reward.type === value ? "selected" : ""}>${escapeHtml(REWARD_TYPE_LABELS[value])}</option>`,
+      )
+      .join("");
+    const iconChips = ICON_PRESETS.map(
+      (icon) =>
+        `<button class="icon-chip${reward.icon === icon ? " selected" : ""}" data-icon-preset="${icon}" type="button">${icon}</button>`,
+    ).join("");
+
+    content.innerHTML = `
+      <div class="card tpl-form">
+        <div class="field">
+          <span class="field-label">Название</span>
+          <input class="input" id="rw-title" type="text" maxlength="100" value="${escapeHtml(reward.title)}" />
+        </div>
+        <div class="field">
+          <span class="field-label">Описание (необязательно)</span>
+          <textarea class="input" id="rw-description" rows="2" maxlength="300">${escapeHtml(reward.description)}</textarea>
+        </div>
+        <div class="field">
+          <span class="field-label">Тип</span>
+          <select class="input" id="rw-type">${typeOptions}</select>
+        </div>
+        <div class="field">
+          <span class="field-label">Стоимость в бонусах</span>
+          <input class="input" id="rw-price" type="number" min="1" step="1" value="${reward.price_bonus}" />
+        </div>
+        <div class="field">
+          <span class="field-label">Условия (например, «в выходной по договорённости»)</span>
+          <textarea class="input" id="rw-conditions" rows="2" maxlength="300">${escapeHtml(reward.conditions)}</textarea>
+        </div>
+        <div class="field">
+          <span class="field-label">Иконка</span>
+          <input class="input" id="rw-icon" type="text" maxlength="12" value="${escapeHtml(reward.icon)}" />
+          <div class="icon-presets">${iconChips}</div>
+        </div>
+        <div class="field">
+          <span class="field-label">Порядок отображения</span>
+          <input class="input" id="rw-sort" type="number" min="0" step="1" value="${reward.sort_order}" />
+        </div>
+        <div class="field field-row">
+          <span class="field-label">Доступна ребёнку</span>
+          <label class="switch">
+            <input type="checkbox" id="rw-enabled" ${reward.enabled ? "checked" : ""} />
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="row-buttons">
+          <button class="btn btn-primary" id="rw-save" type="button">Сохранить</button>
+          <button class="btn btn-ghost" id="rw-cancel" type="button">Отмена</button>
+        </div>
+      </div>`;
+
+    content.querySelectorAll<HTMLButtonElement>("[data-icon-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const input = root.querySelector<HTMLInputElement>("#rw-icon")!;
+        input.value = btn.dataset.iconPreset ?? "";
+        content.querySelectorAll<HTMLButtonElement>("[data-icon-preset]").forEach((chip) => {
+          chip.classList.toggle("selected", chip === btn);
+        });
+      });
+    });
+    content.querySelector("#rw-save")!.addEventListener("click", () => void saveReward());
+    content.querySelector("#rw-cancel")!.addEventListener("click", () => {
+      editingReward = null;
+      renderAll();
+    });
+    content.querySelector<HTMLInputElement>("#rw-title")?.focus();
+  }
+
+  async function saveReward(): Promise<void> {
+    const current = editingReward;
+    if (current === null) return;
+
+    const title = root.querySelector<HTMLInputElement>("#rw-title")!.value.trim();
+    const description = root.querySelector<HTMLTextAreaElement>("#rw-description")!.value.trim();
+    const type = root.querySelector<HTMLSelectElement>("#rw-type")!.value as RewardInput["type"];
+    const price = Number(root.querySelector<HTMLInputElement>("#rw-price")!.value);
+    const conditions = root.querySelector<HTMLTextAreaElement>("#rw-conditions")!.value.trim();
+    const icon = root.querySelector<HTMLInputElement>("#rw-icon")!.value.trim();
+    const sortOrder = Number(root.querySelector<HTMLInputElement>("#rw-sort")!.value) || 0;
+    const enabled = root.querySelector<HTMLInputElement>("#rw-enabled")!.checked;
+
+    if (!title) {
+      showToast("Введите название награды", true);
+      return;
+    }
+    if (!Number.isInteger(price) || price <= 0) {
+      showToast("Стоимость — целое число больше нуля", true);
+      return;
+    }
+
+    const input: RewardInput = { title, description, type, price_bonus: price, conditions, icon, sort_order: sortOrder, enabled };
+    try {
+      if (current.id === 0) {
+        await api.createReward(input);
+      } else {
+        await api.updateReward(current.id, input);
+      }
+      editingReward = null;
+      showToast("Награда сохранена");
+      await refresh();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  function renderSettings(content: HTMLElement): void {
+    const currentBonus = settings?.island_bonus_amount ?? 500;
+    content.innerHTML = `
+      <div class="card settings-card">
+        <h2 class="section-title">Бонус за прохождение острова</h2>
+        <p class="settings-note">
+          Сколько мотивационных бонусов начисляется ребёнку за полностью заставленный остров.
+          Применяется к новым прохождениям; уже начисленные бонусы не меняются.
+        </p>
+        <div class="field field-row">
+          <span class="field-label">Бонусов за остров</span>
+          <input class="input input-narrow" id="set-island-bonus" type="number" min="1" step="1" value="${currentBonus}" />
+        </div>
+        <div class="row-buttons">
+          <button class="btn btn-primary" id="set-save" type="button">Сохранить</button>
+        </div>
+      </div>
+      <div class="card settings-card">
+        <h2 class="section-title">Резервная копия данных</h2>
+        <p class="settings-note">
+          Экспорт скачивает файл с данными игры: задания, монеты, бонусы, награды, заявки, острова и предметы.
+          Импорт заменяет все текущие данные выбранной копией — после этого нужно войти заново.
+          Файлы хранятся на устройстве родителя; рекомендуйте хранить их вне устройства game-сервера.
+        </p>
+        <div class="row-buttons">
+          <button class="btn btn-primary" id="backup-export" type="button">Скачать копию</button>
+          <button class="btn btn-danger" id="backup-import-btn" type="button">Восстановить из копии…</button>
+        </div>
+        <input class="hidden" id="backup-import-file" type="file" accept=".db,application/octet-stream,application/x-sqlite3" />
+        <p class="hist-note hidden" id="backup-status"></p>
+      </div>`;
+
+    content.querySelector("#set-save")!.addEventListener("click", () => void saveSettings());
+    content.querySelector("#backup-export")!.addEventListener("click", () => {
+      window.location.href = backupExportUrl;
+      showToast("Копия данных скачивается…");
+    });
+    const fileInput = content.querySelector<HTMLInputElement>("#backup-import-file")!;
+    content.querySelector("#backup-import-btn")!.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files?.[0];
+      if (file) void importBackupFile(file);
+      fileInput.value = "";
+    });
+  }
+
+  async function saveSettings(): Promise<void> {
+    const input = root.querySelector<HTMLInputElement>("#set-island-bonus");
+    if (!input) return;
+    const amount = Number(input.value);
+    if (!Number.isInteger(amount) || amount <= 0) {
+      showToast("Бонус за остров — целое число больше нуля", true);
+      return;
+    }
+    try {
+      await api.updateSettings({ island_bonus_amount: amount });
+      settings = { island_bonus_amount: amount };
+      showToast(`Теперь за полностью заставленный остров начисляется +${amount} бонусов`);
+      await refresh();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  async function importBackupFile(file: File): Promise<void> {
+    const confirmed = await confirmDialog(
+      `Восстановить данные из файла «${file.name}»? Все текущие данные будут заменены, потребуется вход заново.`,
+      "Заменить данные",
+    );
+    if (!confirmed) return;
+    importingBackup = true;
+    const status = root.querySelector<HTMLElement>("#backup-status");
+    if (status) {
+      status.classList.remove("hidden");
+      status.textContent = "Импорт… не закрывайте страницу.";
+    }
+    try {
+      await api.importBackup(file);
+      showToast("Данные восстановлены. Войдите заново.");
+      onLogout();
+    } catch (err) {
+      importingBackup = false;
+      if (status) status.textContent = "";
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  function renderIslandView(content: HTMLElement): void {
+    if (islandView === null) {
+      content.innerHTML = `<p class="empty">Загрузка…</p>`;
+      return;
+    }
+    const island =
+      islandView.islands.find((candidate) => candidate.id === parentIslandId) ?? islandView.islands[0];
+    if (!island) {
+      content.innerHTML = `<p class="empty">Островов пока нет.</p>`;
+      return;
+    }
+    parentIslandId = island.id;
+
+    const items = islandView.items.filter((item) => item.island_id === island.id);
+    const placedCount = items.filter((item) => item.slot !== null).length;
+    const locked = !island.unlocked;
+    const stateKey = `${island.id}:${island.unlocked}:${island.theme}`;
+    const captionText = locked
+      ? `Предпросмотр — ${island.slot_count} мест`
+      : `Занято ${placedCount} из ${island.slot_count} мест`;
+
+    const mount = content.querySelector("#phaser-mount");
+    if (mount && islandHandle && renderedIslandKey === stateKey) {
+      renderIslandInventory(content, items);
+      const captionEl = content.querySelector(".island-caption");
+      if (captionEl) captionEl.textContent = captionText;
+      islandHandle.sync(items, null);
+      return;
+    }
+
+    if (islandHandle) {
+      destroyIsland();
+    }
+
+    const overlay = locked
+      ? `<div class="island-preview-overlay">
+           <div class="island-preview-card">
+             <span class="island-preview-title">Остров закрыт</span>
+             <p>Предпросмотр: он откроется, когда все места предыдущего острова будут заняты.</p>
+           </div>
+         </div>`
+      : "";
+    const inventoryPanel = locked
+      ? ""
+      : `<aside class="inventory-panel">
+           <h2 class="section-title">В инвентаре</h2>
+           <div class="inventory-list" id="inventory-list"></div>
+         </aside>`;
+
+    content.innerHTML = `
+      ${parentIslandSwitcherHtml()}
+      <div class="items-layout">
+        <section class="island-column">
+          <div class="island-stage">
+            <div class="island-mount" id="phaser-mount"></div>
+            ${overlay}
+          </div>
+          <div class="island-caption">${escapeHtml(captionText)}</div>
+        </section>
+        ${inventoryPanel}
+      </div>`;
+
+    bindParentIslandSwitcher(content);
+    renderIslandInventory(content, items);
+
+    try {
+      islandHandle = createIsland(
+        content.querySelector("#phaser-mount")!,
+        () => {},
+        island.theme,
+        true,
+      );
+    } catch {
+      content.querySelector("#phaser-mount")!.innerHTML = `<p class="empty">Не удалось запустить сцену острова. Перезагрузите страницу.</p>`;
+      showToast("Не удалось запустить графическую сцену острова", true);
+      return;
+    }
+
+    renderedIslandKey = stateKey;
+    islandHandle?.sync(items, null);
+  }
+
+  function renderIslandInventory(content: HTMLElement, items: ChildItem[]): void {
+    const list = content.querySelector("#inventory-list");
+    if (!list) return;
+    const inventory = items.filter((item) => item.slot === null);
+    if (inventory.length === 0) {
+      list.innerHTML = `<p class="empty">В инвентаре пусто.</p>`;
+      return;
+    }
+    list.innerHTML = inventory
+      .map(
+        (item) => `
+          <div class="inv-card static">
+            ${itemIcon(item.kind, 34)}
+            <span class="inv-name">${escapeHtml(item.name)}</span>
+          </div>`,
+      )
+      .join("");
+  }
+
+  function parentIslandSwitcherHtml(): string {
+    if (!islandView || islandView.islands.length < 2) return "";
+    return `<div class="island-switcher">${islandView.islands
+      .map((island) => {
+        const active = island.id === parentIslandId ? " active" : "";
+        const lockedClass = island.unlocked ? "" : " locked";
+        const lockedMark = island.unlocked ? "" : `<span class="chip-locked">закрыт</span>`;
+        return `<button class="island-chip${active}${lockedClass}" data-island="${island.id}" type="button">${escapeHtml(island.name)}${lockedMark}</button>`;
+      })
+      .join("")}</div>`;
+  }
+
+  function bindParentIslandSwitcher(content: HTMLElement): void {
+    content.querySelectorAll<HTMLButtonElement>("[data-island]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.dataset.island);
+        if (id === parentIslandId) return;
+        parentIslandId = id;
+        destroyIsland();
+        renderAll();
+      });
+    });
+  }
+
+  function destroyIsland(): void {
+    if (islandHandle) {
+      islandHandle.destroy();
+      islandHandle = null;
+    }
+    renderedIslandKey = null;
+  }
+
+  return { refresh, destroy: destroyIsland };
 }

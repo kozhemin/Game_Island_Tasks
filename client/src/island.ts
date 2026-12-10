@@ -1,9 +1,24 @@
 import Phaser from "phaser";
 import type { ChildItem } from "./api";
+import { heroVariant, type HeroVariant } from "./hero";
 
 export interface IslandHandle {
   sync(items: ChildItem[], selectedItemId: number | null): void;
   destroy(): void;
+  /** Короткая анимация перехода на лодке; onDone вызывается один раз (по окончании или пропуску тапом). */
+  playVoyage(direction: 1 | -1, onDone: () => void): void;
+}
+
+export interface IslandHeroOptions {
+  appearance: string;
+  name: string;
+}
+
+export interface IslandExtraOptions {
+  hero?: IslandHeroOptions | null;
+  boat?: boolean;
+  onBoatTap?: () => void;
+  fadeIn?: boolean;
 }
 
 interface SlotFraction {
@@ -14,32 +29,87 @@ interface SlotFraction {
 
 interface IslandTheme {
   slots: SlotFraction[];
+  seaColor: string;
+  foam: number;
+  sandOuter: number;
+  sandMain: number;
+  sandPatch: number;
+  sunGlow: number;
+  sunCore: number;
 }
+
+const MAIN_SLOTS: SlotFraction[] = [
+  { slot: 1, fx: -0.7, fy: -0.5 },
+  { slot: 2, fx: -0.28, fy: -0.7 },
+  { slot: 3, fx: 0.18, fy: -0.68 },
+  { slot: 4, fx: 0.62, fy: -0.45 },
+  { slot: 5, fx: -0.78, fy: 0.02 },
+  { slot: 6, fx: -0.36, fy: -0.08 },
+  { slot: 7, fx: 0.06, fy: 0.0 },
+  { slot: 8, fx: 0.5, fy: -0.05 },
+  { slot: 9, fx: -0.55, fy: 0.52 },
+  { slot: 10, fx: -0.06, fy: 0.62 },
+  { slot: 11, fx: 0.44, fy: 0.55 },
+  { slot: 12, fx: 0.78, fy: 0.38 },
+  { slot: 13, fx: -0.14, fy: -0.38 },
+  { slot: 14, fx: 0.3, fy: -0.32 },
+  { slot: 15, fx: -0.28, fy: 0.3 },
+  { slot: 16, fx: 0.24, fy: 0.28 },
+];
 
 const ISLAND_THEMES: Record<string, IslandTheme> = {
   tropical: {
-    slots: [
-      { slot: 1, fx: -0.7, fy: -0.5 },
-      { slot: 2, fx: -0.28, fy: -0.7 },
-      { slot: 3, fx: 0.18, fy: -0.68 },
-      { slot: 4, fx: 0.62, fy: -0.45 },
-      { slot: 5, fx: -0.78, fy: 0.02 },
-      { slot: 6, fx: -0.36, fy: -0.08 },
-      { slot: 7, fx: 0.06, fy: 0.0 },
-      { slot: 8, fx: 0.5, fy: -0.05 },
-      { slot: 9, fx: -0.55, fy: 0.52 },
-      { slot: 10, fx: -0.06, fy: 0.62 },
-      { slot: 11, fx: 0.44, fy: 0.55 },
-      { slot: 12, fx: 0.78, fy: 0.38 },
-      { slot: 13, fx: -0.14, fy: -0.38 },
-      { slot: 14, fx: 0.3, fy: -0.32 },
-      { slot: 15, fx: -0.28, fy: 0.3 },
-      { slot: 16, fx: 0.24, fy: 0.28 },
-    ],
+    slots: MAIN_SLOTS,
+    seaColor: "#59c4ef",
+    foam: 0xffffff,
+    sandOuter: 0xe9d49c,
+    sandMain: 0xf7e7b8,
+    sandPatch: 0xf0dca8,
+    sunGlow: 0xfff3c4,
+    sunCore: 0xffe082,
+  },
+  ice: {
+    slots: MAIN_SLOTS,
+    seaColor: "#8fd9f0",
+    foam: 0xffffff,
+    sandOuter: 0xa9cfe2,
+    sandMain: 0xeaf7fd,
+    sandPatch: 0xd9edf7,
+    sunGlow: 0xfffbe8,
+    sunCore: 0xfff3c4,
   },
 };
 
 const DEFAULT_THEME = "tropical";
+
+// Безопасный маршрут героя: точки внутри острова в нормализованных координатах слотов.
+const HERO_RING: Array<{ fx: number; fy: number }> = [
+  { fx: -0.45, fy: -0.3 },
+  { fx: 0, fy: -0.48 },
+  { fx: 0.45, fy: -0.3 },
+  { fx: 0.58, fy: 0.08 },
+  { fx: 0.38, fy: 0.44 },
+  { fx: 0, fy: 0.56 },
+  { fx: -0.38, fy: 0.44 },
+  { fx: -0.58, fy: 0.08 },
+];
+
+// Причал лодки — у правого края воды (вне суши: fx²+fy² > 1 в нормализованных координатах).
+const BOAT_FRACTION = { fx: 0.97, fy: 0.3 };
+
+type HeroActionKind = "sit" | "rest" | "wave" | "play";
+
+const HERO_INTERACTIONS: Record<string, { action: HeroActionKind; offsetY: number; duration: number }> = {
+  bench: { action: "sit", offsetY: 30, duration: 4200 },
+  hammock: { action: "rest", offsetY: 26, duration: 5200 },
+  house: { action: "wave", offsetY: 34, duration: 2400 },
+  icehut: { action: "wave", offsetY: 34, duration: 2400 },
+  hut: { action: "wave", offsetY: 34, duration: 2400 },
+  cat: { action: "play", offsetY: 32, duration: 2800 },
+  dog: { action: "play", offsetY: 32, duration: 2800 },
+  penguin: { action: "play", offsetY: 32, duration: 2800 },
+  walrus: { action: "play", offsetY: 32, duration: 2800 },
+};
 
 export function islandTheme(themeName?: string): IslandTheme {
   return ISLAND_THEMES[themeName ?? ""] ?? ISLAND_THEMES[DEFAULT_THEME];
@@ -59,10 +129,14 @@ interface SlotObject {
   hover?: Phaser.GameObjects.Graphics;
 }
 
+type HeroPose = "off" | "idle" | "walk" | "sit" | "rest" | "play" | "sail";
+
 class IslandScene extends Phaser.Scene {
   private onSlotTap: (slot: number) => void;
   private state: IslandState;
   private theme: IslandTheme;
+  private readOnly: boolean;
+  private extra: IslandExtraOptions;
   private slots: SlotObject[] = [];
   private bg!: Phaser.GameObjects.Container;
   private bgAnim: Phaser.GameObjects.GameObject[] = [];
@@ -74,11 +148,36 @@ class IslandScene extends Phaser.Scene {
   private previousOccupants = new Map<number, number>();
   private firstBuild = true;
 
-  constructor(onSlotTap: (slot: number) => void, state: IslandState, theme: IslandTheme) {
+  private heroRoot?: Phaser.GameObjects.Container;
+  private heroFlip?: Phaser.GameObjects.Container;
+  private heroLegL?: Phaser.GameObjects.Graphics;
+  private heroLegR?: Phaser.GameObjects.Graphics;
+  private heroNameText?: Phaser.GameObjects.Text;
+  private heroPose: HeroPose = "off";
+  private heroGroundPos: { x: number; y: number } | null = null;
+  private heroPlanSlot: number | null = null;
+  private heroPlanKind: string | null = null;
+  private heroLastAnchorSlot: number | null = null;
+  private heroTimers: Phaser.Time.TimerEvent[] = [];
+
+  private boatContainer?: Phaser.GameObjects.Container;
+  private boatZone?: Phaser.GameObjects.Zone;
+  private voyaging = false;
+  private voyageFinished = false;
+
+  constructor(
+    onSlotTap: (slot: number) => void,
+    state: IslandState,
+    theme: IslandTheme,
+    readOnly: boolean,
+    extra: IslandExtraOptions = {},
+  ) {
     super({ key: "island" });
     this.onSlotTap = onSlotTap;
     this.state = state;
     this.theme = theme;
+    this.readOnly = readOnly;
+    this.extra = extra;
   }
 
   create(): void {
@@ -88,6 +187,9 @@ class IslandScene extends Phaser.Scene {
     this.scale.on("resize", this.relayout, this);
     this.time.delayedCall(Phaser.Math.Between(8000, 20000), () => this.spawnSeaLife());
     this.time.delayedCall(Phaser.Math.Between(12000, 25000), () => this.spawnSeagulls());
+    if (!this.readOnly && this.extra.hero) this.initHero(this.extra.hero);
+    if (!this.readOnly && this.extra.boat) this.initBoat();
+    if (this.extra.fadeIn) this.playFadeIn();
   }
 
   applyState(items: ChildItem[], selectedItemId: number | null): void {
@@ -100,21 +202,25 @@ class IslandScene extends Phaser.Scene {
     for (const fraction of this.theme.slots) {
       const container = this.add.container(0, 0);
       container.setDepth(5);
-      const zone = this.add.zone(0, 0, 80, 92).setInteractive({ useHandCursor: true });
+      const zone = this.add.zone(0, 0, 80, 92);
       const slotObject: SlotObject = { container, zone, fraction };
-      zone.on("pointerdown", () => {
-        this.tweens.add({ targets: container, scale: 1.08, duration: 90, yoyo: true });
-        this.onSlotTap(fraction.slot);
-      });
-      zone.on("pointerover", () => {
-        const occupant = this.state.items.find((item) => item.slot === slotObject.fraction.slot);
-        if (slotObject.hover && !occupant && this.state.selectedItemId !== null) {
-          slotObject.hover.setVisible(true);
-        }
-      });
-      zone.on("pointerout", () => {
-        slotObject.hover?.setVisible(false);
-      });
+      if (!this.readOnly) {
+        zone.setInteractive({ useHandCursor: true });
+        zone.on("pointerdown", () => {
+          if (this.voyaging) return;
+          this.tweens.add({ targets: container, scale: 1.08, duration: 90, yoyo: true });
+          this.onSlotTap(fraction.slot);
+        });
+        zone.on("pointerover", () => {
+          const occupant = this.state.items.find((item) => item.slot === slotObject.fraction.slot);
+          if (slotObject.hover && !occupant && this.state.selectedItemId !== null) {
+            slotObject.hover.setVisible(true);
+          }
+        });
+        zone.on("pointerout", () => {
+          slotObject.hover?.setVisible(false);
+        });
+      }
       this.slots.push(slotObject);
     }
   }
@@ -129,6 +235,11 @@ class IslandScene extends Phaser.Scene {
       slotObject.container.setPosition(position.x, position.y);
       slotObject.zone.setPosition(position.x, position.y);
     });
+    if (this.heroRoot && !this.voyaging) this.snapHeroToRing();
+    if (this.boatContainer && this.extra.boat && !this.voyaging) {
+      this.destroyBoat();
+      this.initBoat();
+    }
     this.rebuild(true);
   }
 
@@ -213,19 +324,22 @@ class IslandScene extends Phaser.Scene {
             ease: "Sine.inOut",
           });
         }
-        const hover = this.add.graphics();
-        hover.fillStyle(0x2ecc71, 0.25);
-        hover.fillCircle(0, 4 * s, 26 * s);
-        hover.lineStyle(4, 0x8effa5, 1);
-        hover.strokeCircle(0, 4 * s, 26 * s);
-        hover.setVisible(false);
-        slotObject.container.add(hover);
-        slotObject.hover = hover;
+        if (!this.readOnly) {
+          const hover = this.add.graphics();
+          hover.fillStyle(0x2ecc71, 0.25);
+          hover.fillCircle(0, 4 * s, 26 * s);
+          hover.lineStyle(4, 0x8effa5, 1);
+          hover.strokeCircle(0, 4 * s, 26 * s);
+          hover.setVisible(false);
+          slotObject.container.add(hover);
+          slotObject.hover = hover;
+        }
       }
     }
 
     this.previousOccupants = nextOccupants;
     this.firstBuild = false;
+    this.validateHeroPlan();
   }
 
   private redrawBackground(w: number, h: number): void {
@@ -241,13 +355,13 @@ class IslandScene extends Phaser.Scene {
     }
 
     const island = this.add.graphics();
-    island.fillStyle(0xffffff, 0.3);
+    island.fillStyle(this.theme.foam, 0.3);
     island.fillEllipse(w / 2, h * 0.52, w * 0.95, h * 0.91);
-    island.fillStyle(0xe9d49c, 1);
+    island.fillStyle(this.theme.sandOuter, 1);
     island.fillEllipse(w / 2, h * 0.515, w * 0.91, h * 0.87);
-    island.fillStyle(0xf7e7b8, 1);
+    island.fillStyle(this.theme.sandMain, 1);
     island.fillEllipse(w / 2, h * 0.5, w * 0.88, h * 0.84);
-    island.fillStyle(0xf0dca8, 0.9);
+    island.fillStyle(this.theme.sandPatch, 0.9);
     island.fillEllipse(w * 0.36, h * 0.4, w * 0.2, h * 0.13);
     island.fillEllipse(w * 0.64, h * 0.62, w * 0.22, h * 0.14);
     this.bg.add(island);
@@ -290,9 +404,9 @@ class IslandScene extends Phaser.Scene {
     const sunY = h * 0.075;
     const sun = this.add.graphics();
     sun.setDepth(20);
-    sun.fillStyle(0xfff3c4, 0.5);
+    sun.fillStyle(this.theme.sunGlow, 0.5);
     sun.fillCircle(sunX, sunY, sunRadius * 1.4);
-    sun.fillStyle(0xffe082, 0.95);
+    sun.fillStyle(this.theme.sunCore, 0.95);
     sun.fillCircle(sunX, sunY, sunRadius);
     this.sun = sun;
 
@@ -432,6 +546,421 @@ class IslandScene extends Phaser.Scene {
       yoyo: true,
       repeat: 5,
       ease: "Sine.inOut",
+    });
+  }
+
+  // ===== Герой (этап 2): поза, маршруты, взаимодействия =====
+
+  private initHero(hero: IslandHeroOptions): void {
+    const variant = heroVariant(hero.appearance);
+    this.heroRoot = this.add.container(0, 0);
+    this.heroRoot.setDepth(4);
+
+    this.heroFlip = this.add.container(0, 0);
+    this.heroLegL = this.add.graphics();
+    drawHeroLeg(this.heroLegL, variant.shorts);
+    this.heroLegL.setPosition(-5, 6);
+    this.heroLegR = this.add.graphics();
+    drawHeroLeg(this.heroLegR, variant.shorts);
+    this.heroLegR.setPosition(3, 6);
+    const body = this.add.graphics();
+    drawHeroBody(body, variant);
+    this.heroFlip.add([this.heroLegL, this.heroLegR, body]);
+    this.heroRoot.add(this.heroFlip);
+
+    this.heroNameText = this.add
+      .text(0, -44, hero.name, {
+        fontFamily: "system-ui, sans-serif",
+        fontSize: "13px",
+        color: "#ffffff",
+        stroke: "#223a54",
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5, 1);
+    this.heroRoot.add(this.heroNameText);
+
+    const start = HERO_RING[5];
+    this.heroGroundPos = this.normToPoint(start.fx, start.fy);
+    this.heroRoot.setPosition(this.heroGroundPos.x, this.heroGroundPos.y);
+    this.applyHeroScale();
+    this.heroPose = "idle";
+    this.startBreathing();
+    this.scheduleHeroNext(Phaser.Math.Between(700, 1800));
+  }
+
+  private applyHeroScale(): void {
+    this.heroRoot?.setScale(this.itemScale * 0.95);
+  }
+
+  private normToPoint(fx: number, fy: number): { x: number; y: number } {
+    return this.slotPosition({ slot: 0, fx, fy }, this.scale.width, this.scale.height);
+  }
+
+  private scheduleHeroNext(delayMs: number): void {
+    this.clearHeroTimers();
+    if (this.voyaging || this.heroPose === "off") return;
+    this.heroTimers.push(this.time.delayedCall(delayMs, () => this.pickHeroAction()));
+  }
+
+  private clearHeroTimers(): void {
+    this.heroTimers.forEach((timer) => timer.remove(false));
+    this.heroTimers = [];
+  }
+
+  private pickHeroAction(): void {
+    if (this.voyaging || !this.heroRoot || this.heroPose === "off") return;
+    const anchors = this.heroAnchors();
+    if (anchors.length > 0 && Math.random() < 0.65) {
+      const others = anchors.filter((anchor) => anchor.slot !== this.heroLastAnchorSlot);
+      const pool = others.length > 0 ? others : anchors;
+      const anchor = pool[Phaser.Math.Between(0, pool.length - 1)];
+      this.heroLastAnchorSlot = anchor.slot;
+      this.heroPlanSlot = anchor.slot;
+      this.heroPlanKind = anchor.kind;
+      this.walkTo(anchor.fx, anchor.fy, () => this.performHeroAction(anchor));
+    } else {
+      this.heroLastAnchorSlot = null;
+      this.heroPlanSlot = null;
+      this.heroPlanKind = null;
+      const point = HERO_RING[Phaser.Math.Between(0, HERO_RING.length - 1)];
+      this.walkTo(point.fx, point.fy, () => {
+        this.setPoseIdle(true);
+        this.scheduleHeroNext(Phaser.Math.Between(900, 2600));
+      });
+    }
+  }
+
+  private heroAnchors(): Array<{
+    slot: number;
+    kind: string;
+    fx: number;
+    fy: number;
+    action: HeroActionKind;
+    duration: number;
+  }> {
+    const anchors: Array<{ slot: number; kind: string; fx: number; fy: number; action: HeroActionKind; duration: number }> = [];
+    const h = this.scale.height;
+    for (const item of this.state.items) {
+      if (item.slot === null) continue;
+      const spec = HERO_INTERACTIONS[item.kind];
+      if (!spec) continue;
+      const fraction = this.theme.slots.find((candidate) => candidate.slot === item.slot);
+      if (!fraction) continue;
+      anchors.push({
+        slot: item.slot,
+        kind: item.kind,
+        fx: fraction.fx,
+        fy: fraction.fy + (spec.offsetY * this.itemScale) / (h * 0.42),
+        action: spec.action,
+        duration: spec.duration,
+      });
+    }
+    return anchors;
+  }
+
+  private walkTo(fx: number, fy: number, onArrive: () => void): void {
+    if (!this.heroRoot) return;
+    const target = this.normToPoint(fx, fy);
+    this.heroGroundPos = target;
+    const dirX = target.x >= this.heroRoot.x ? 1 : -1;
+    this.heroFlip?.setScale(dirX, 1);
+    this.resetLegSwing();
+    this.heroPose = "walk";
+    if (this.heroLegL && this.heroLegR) {
+      this.tweens.add({ targets: this.heroLegL, angle: 22, duration: 250, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+      this.tweens.add({ targets: this.heroLegR, angle: -22, duration: 250, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    }
+    const distance = Phaser.Math.Distance.Between(this.heroRoot.x, this.heroRoot.y, target.x, target.y);
+    const duration = Math.max(500, (distance / (75 * this.itemScale)) * 1000);
+    this.tweens.add({ targets: this.heroRoot, x: target.x, y: target.y, duration, ease: "Sine.inOut", onComplete: onArrive });
+  }
+
+  private performHeroAction(anchor: { slot: number; kind: string; action: HeroActionKind; duration: number }): void {
+    this.heroPlanSlot = null;
+    this.heroPlanKind = null;
+    const alive = this.state.items.some((item) => item.slot === anchor.slot && item.kind === anchor.kind);
+    if (!alive || this.voyaging || !this.heroRoot) {
+      this.setPoseIdle(false);
+      this.scheduleHeroNext(500);
+      return;
+    }
+    if (anchor.action === "sit") this.playSit(anchor.duration);
+    else if (anchor.action === "rest") this.playRest(anchor.duration);
+    else if (anchor.action === "wave") this.playWave(anchor.duration);
+    else this.playWithAnimal(anchor.duration);
+  }
+
+  private playSit(duration: number): void {
+    this.heroPose = "sit";
+    this.heroNameText?.setVisible(false);
+    this.tweens.add({ targets: [this.heroLegL, this.heroLegR], angle: 78, duration: 280, ease: "Sine.out" });
+    this.tweens.add({ targets: this.heroFlip, y: 5, duration: 280 });
+    this.heroTimers.push(
+      this.time.delayedCall(duration, () => {
+        this.tweens.add({ targets: [this.heroLegL, this.heroLegR], angle: 0, duration: 250 });
+        this.tweens.add({
+          targets: this.heroFlip,
+          y: 0,
+          duration: 250,
+          onComplete: () => this.finishActionAndRest(),
+        });
+      }),
+    );
+  }
+
+  private playRest(duration: number): void {
+    this.heroPose = "rest";
+    this.heroNameText?.setVisible(false);
+    this.tweens.add({ targets: this.heroRoot, rotation: -Math.PI / 2.1, duration: 450, ease: "Sine.out" });
+    this.heroTimers.push(
+      this.time.delayedCall(duration, () => {
+        this.tweens.add({
+          targets: this.heroRoot,
+          rotation: 0,
+          duration: 400,
+          ease: "Sine.out",
+          onComplete: () => this.finishActionAndRest(),
+        });
+      }),
+    );
+  }
+
+  private playWave(duration: number): void {
+    this.heroPose = "play";
+    const repeats = Math.max(1, Math.round(duration / 440) - 1);
+    this.tweens.add({
+      targets: this.heroFlip,
+      angle: 9,
+      duration: 220,
+      yoyo: true,
+      repeat: repeats,
+      ease: "Sine.inOut",
+      onComplete: () => this.finishActionAndRest(),
+    });
+  }
+
+  private playWithAnimal(duration: number): void {
+    this.heroPose = "play";
+    const hops = Math.max(2, Math.round(duration / 700));
+    this.tweens.add({
+      targets: this.heroRoot,
+      y: "-=12",
+      duration: 240,
+      yoyo: true,
+      repeat: hops * 2 - 1,
+      ease: "Sine.out",
+    });
+    this.heroTimers.push(this.time.delayedCall(duration, () => this.finishActionAndRest()));
+  }
+
+  private finishActionAndRest(): void {
+    if (this.heroPose === "idle") return;
+    this.setPoseIdle(true);
+    this.scheduleHeroNext(Phaser.Math.Between(800, 2200));
+  }
+
+  private setPoseIdle(snap: boolean): void {
+    this.heroPose = "idle";
+    this.clearHeroAnimation();
+    if (snap && this.heroRoot && this.heroGroundPos) {
+      this.heroRoot.setPosition(this.heroGroundPos.x, this.heroGroundPos.y);
+    }
+    this.heroNameText?.setVisible(true);
+    this.startBreathing();
+  }
+
+  private clearHeroAnimation(): void {
+    if (this.heroLegL) {
+      this.tweens.killTweensOf(this.heroLegL);
+      this.heroLegL.angle = 0;
+    }
+    if (this.heroLegR) {
+      this.tweens.killTweensOf(this.heroLegR);
+      this.heroLegR.angle = 0;
+    }
+    if (this.heroFlip) {
+      this.tweens.killTweensOf(this.heroFlip);
+      const facing = this.heroFlip.scaleX < 0 ? -1 : 1;
+      this.heroFlip.setScale(facing, 1);
+      this.heroFlip.angle = 0;
+      this.heroFlip.y = 0;
+    }
+    if (this.heroRoot) {
+      this.tweens.killTweensOf(this.heroRoot);
+      this.heroRoot.rotation = 0;
+    }
+  }
+
+  private startBreathing(): void {
+    if (!this.heroFlip) return;
+    this.tweens.add({
+      targets: this.heroFlip,
+      scaleY: 1.03,
+      duration: 1400,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.inOut",
+    });
+  }
+
+  private resetLegSwing(): void {
+    if (this.heroLegL) this.tweens.killTweensOf(this.heroLegL);
+    if (this.heroLegR) this.tweens.killTweensOf(this.heroLegR);
+  }
+
+  /** Мебель переставили или убрали: прерываем план и не даём герою зависнуть. */
+  private validateHeroPlan(): void {
+    if (this.heroPlanSlot === null || this.voyaging || !this.heroRoot) return;
+    const still = this.state.items.some(
+      (item) => item.slot === this.heroPlanSlot && item.kind === this.heroPlanKind,
+    );
+    if (still) return;
+    this.heroPlanSlot = null;
+    this.heroPlanKind = null;
+    this.heroGroundPos = { x: this.heroRoot.x, y: this.heroRoot.y };
+    this.setPoseIdle(false);
+    this.scheduleHeroNext(600);
+  }
+
+  private snapHeroToRing(): void {
+    if (!this.heroRoot) return;
+    this.clearHeroTimers();
+    let best = HERO_RING[0];
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const point of HERO_RING) {
+      const pixel = this.normToPoint(point.fx, point.fy);
+      const distance = Phaser.Math.Distance.Between(this.heroRoot.x, this.heroRoot.y, pixel.x, pixel.y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = point;
+      }
+    }
+    this.heroGroundPos = this.normToPoint(best.fx, best.fy);
+    this.heroRoot.setPosition(this.heroGroundPos.x, this.heroGroundPos.y);
+    this.heroPlanSlot = null;
+    this.heroPlanKind = null;
+    this.applyHeroScale();
+    this.setPoseIdle(true);
+    this.scheduleHeroNext(1000);
+  }
+
+  // ===== Лодка и переходы между островами =====
+
+  private initBoat(): void {
+    const point = this.normToPoint(BOAT_FRACTION.fx, BOAT_FRACTION.fy);
+    this.boatContainer = this.add.container(point.x, point.y);
+    this.boatContainer.setDepth(6);
+
+    const glow = this.add.graphics();
+    glow.lineStyle(3, 0xffffff, 0.45);
+    glow.strokeEllipse(0, 12, 74, 22);
+    this.boatContainer.add(glow);
+    this.tweens.add({ targets: glow, alpha: 0.3, scale: 1.07, duration: 1500, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+
+    const art = this.add.graphics();
+    drawSeaLife(art, "boat");
+    art.setScale(this.itemScale * 1.2);
+    this.boatContainer.add(art);
+
+    this.tweens.add({ targets: this.boatContainer, y: point.y - 4, duration: 1900, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    this.tweens.add({ targets: this.boatContainer, angle: 2.5, duration: 2300, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+
+    this.boatZone = this.add.zone(point.x, point.y, 96 * this.itemScale, 76 * this.itemScale);
+    this.boatZone.setInteractive({ useHandCursor: true });
+    this.boatZone.on("pointerdown", () => {
+      if (!this.voyaging) this.extra.onBoatTap?.();
+    });
+  }
+
+  private destroyBoat(): void {
+    if (this.boatZone) {
+      this.boatZone.destroy();
+      this.boatZone = undefined;
+    }
+    if (this.boatContainer) {
+      this.tweens.killTweensOf(this.boatContainer);
+      this.boatContainer.destroy();
+      this.boatContainer = undefined;
+    }
+  }
+
+  /** Анимация отплытия: герой садится в лодку, лодка уходит за край, экран накрывает вода. Тапом — пропустить. */
+  playVoyage(direction: 1 | -1, onDone: () => void): void {
+    if (this.voyaging) return;
+    if (!this.heroRoot || !this.boatContainer || this.heroPose === "off") {
+      onDone();
+      return;
+    }
+    this.voyaging = true;
+    this.voyageFinished = false;
+    const finish = (): void => {
+      if (this.voyageFinished) return;
+      this.voyageFinished = true;
+      onDone();
+    };
+
+    this.clearHeroTimers();
+    this.clearHeroAnimation();
+    this.heroPose = "sail";
+    this.heroNameText?.setVisible(false);
+
+    const boardPoint = { x: this.boatContainer.x, y: this.boatContainer.y - 14 * this.itemScale };
+    this.tweens.add({
+      targets: this.heroRoot,
+      x: boardPoint.x,
+      y: boardPoint.y,
+      duration: 450,
+      ease: "Sine.inOut",
+      onComplete: () => {
+        if (this.voyageFinished || !this.heroRoot || !this.boatContainer) return;
+        this.boatContainer.add(this.heroRoot);
+        this.heroRoot.setPosition(0, -12);
+        this.heroRoot.setScale(this.itemScale * 0.8);
+
+        const w = this.scale.width;
+        const h = this.scale.height;
+        const overlay = this.add
+          .rectangle(w / 2, h / 2, w + 4, h + 4, Phaser.Display.Color.HexStringToColor(this.theme.seaColor).color, 0)
+          .setDepth(100);
+        const sailTween = this.tweens.add({
+          targets: this.boatContainer,
+          x: direction >= 0 ? w + 160 : -160,
+          duration: 1500,
+          ease: "Sine.easeIn",
+        });
+        this.tweens.add({
+          targets: overlay,
+          alpha: 0.95,
+          duration: 500,
+          delay: 1000,
+          ease: "Sine.in",
+          onComplete: finish,
+        });
+        this.time.delayedCall(1750, finish);
+
+        const skip = (): void => {
+          if (this.voyageFinished) return;
+          sailTween.stop();
+          this.input.off("pointerdown", skip);
+          finish();
+        };
+        this.input.once("pointerdown", skip);
+      },
+    });
+  }
+
+  private playFadeIn(): void {
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const overlay = this.add
+      .rectangle(w / 2, h / 2, w + 4, h + 4, Phaser.Display.Color.HexStringToColor(this.theme.seaColor).color, 1)
+      .setDepth(100);
+    this.tweens.add({
+      targets: overlay,
+      alpha: 0,
+      duration: 450,
+      ease: "Sine.out",
+      onComplete: () => overlay.destroy(),
     });
   }
 }
@@ -614,6 +1143,94 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillTriangle(-15, 12, -19, 9, -19, 15);
       break;
     }
+    case "snowman": {
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillCircle(0, 20, 15);
+      graphics.fillCircle(0, 0, 11);
+      graphics.fillCircle(0, -16, 8.5);
+      graphics.lineStyle(3, 0x8d6e63, 1);
+      graphics.beginPath();
+      graphics.moveTo(-9, -2);
+      graphics.lineTo(-21, -12);
+      graphics.moveTo(9, -2);
+      graphics.lineTo(21, -10);
+      graphics.strokePath();
+      graphics.fillStyle(0xe74c3c, 1);
+      graphics.fillRect(-7, -9, 14, 4);
+      graphics.fillStyle(0x33261a, 1);
+      graphics.fillCircle(-3, -18, 1.5);
+      graphics.fillCircle(3, -18, 1.5);
+      graphics.fillCircle(0, -1, 1.5);
+      graphics.fillCircle(0, 5, 1.5);
+      graphics.fillStyle(0xff8a3d, 1);
+      graphics.fillTriangle(0, -16.5, 0, -14, 7, -15.5);
+      break;
+    }
+    case "penguin": {
+      graphics.fillStyle(0x37474f, 1);
+      graphics.fillEllipse(0, 4, 30, 42);
+      graphics.fillEllipse(-15, 8, 9, 20);
+      graphics.fillEllipse(15, 8, 9, 20);
+      graphics.fillStyle(0xfafafa, 1);
+      graphics.fillEllipse(0, 10, 19, 27);
+      graphics.fillStyle(0xffa726, 1);
+      graphics.fillEllipse(-7, 26, 11, 5);
+      graphics.fillEllipse(7, 26, 11, 5);
+      graphics.fillTriangle(-3.5, -8, 3.5, -8, 0, -2.5);
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillCircle(-5, -13, 2.6);
+      graphics.fillCircle(5, -13, 2.6);
+      graphics.fillStyle(0x263238, 1);
+      graphics.fillCircle(-5, -13, 1.2);
+      graphics.fillCircle(5, -13, 1.2);
+      break;
+    }
+    case "walrus": {
+      graphics.fillStyle(0x9c7b6c, 1);
+      graphics.fillEllipse(4, 12, 46, 26);
+      graphics.fillCircle(-14, -2, 13);
+      graphics.fillStyle(0xb5988a, 1);
+      graphics.fillEllipse(6, 16, 30, 14);
+      graphics.fillEllipse(-16, 3, 15, 9);
+      graphics.fillStyle(0x8a6d5f, 1);
+      graphics.fillEllipse(18, 24, 15, 7);
+      graphics.fillEllipse(-2, 26, 15, 7);
+      graphics.fillStyle(0xfafafa, 1);
+      graphics.fillRect(-21, 6, 3.5, 13);
+      graphics.fillRect(-14, 6, 3.5, 11);
+      graphics.fillStyle(0x33261a, 1);
+      graphics.fillCircle(-18, -6, 1.8);
+      graphics.fillEllipse(-16, -0.5, 5, 3.5);
+      break;
+    }
+    case "icehut": {
+      graphics.fillStyle(0xdcedf7, 1);
+      graphics.beginPath();
+      graphics.arc(0, 22, 26, Math.PI, Math.PI * 2);
+      graphics.closePath();
+      graphics.fillPath();
+      graphics.lineStyle(2, 0xa9cfe3, 1);
+      graphics.beginPath();
+      graphics.moveTo(-21, 8);
+      graphics.lineTo(21, 8);
+      graphics.moveTo(-13, 8);
+      graphics.lineTo(-13, 22);
+      graphics.moveTo(0, 8);
+      graphics.lineTo(0, 22);
+      graphics.moveTo(13, 8);
+      graphics.lineTo(13, 22);
+      graphics.moveTo(-7, -2);
+      graphics.lineTo(-7, 8);
+      graphics.moveTo(7, -2);
+      graphics.lineTo(7, 8);
+      graphics.strokePath();
+      graphics.fillStyle(0x5d8aa8, 1);
+      graphics.beginPath();
+      graphics.arc(0, 22, 10, Math.PI, Math.PI * 2);
+      graphics.closePath();
+      graphics.fillPath();
+      break;
+    }
     default: {
       graphics.fillStyle(0xb0bec5, 1);
       graphics.fillCircle(0, 6, 18);
@@ -694,17 +1311,46 @@ function drawSeaLife(art: Phaser.GameObjects.Graphics, type: string): void {
   }
 }
 
+function drawHeroLeg(graphics: Phaser.GameObjects.Graphics, shortsColor: number): void {
+  graphics.fillStyle(shortsColor, 1);
+  graphics.fillRoundedRect(-2.5, 0, 5, 12, 2);
+}
+
+function drawHeroBody(graphics: Phaser.GameObjects.Graphics, variant: HeroVariant): void {
+  graphics.fillStyle(variant.shirt, 1);
+  graphics.fillRoundedRect(-9, -14, 18, 21, 6);
+  graphics.fillStyle(variant.skin, 1);
+  graphics.fillRoundedRect(-13.5, -12, 4.5, 13, 2);
+  graphics.fillRoundedRect(9, -12, 4.5, 13, 2);
+  graphics.fillCircle(0, -24, 10);
+  graphics.fillStyle(variant.hair, 1);
+  graphics.fillEllipse(0, -29, 20, 12);
+  graphics.fillStyle(variant.accent, 1);
+  graphics.fillEllipse(0, -32, 21, 11);
+  graphics.fillRect(-10.5, -30, 21, 3);
+  graphics.fillStyle(0x33261a, 1);
+  graphics.fillCircle(-3.5, -24, 1.4);
+  graphics.fillCircle(3.5, -24, 1.4);
+  graphics.lineStyle(1.6, 0x33261a, 1);
+  graphics.beginPath();
+  graphics.arc(0, -21.5, 3.4, 0.15 * Math.PI, 0.85 * Math.PI);
+  graphics.strokePath();
+}
+
 export function createIsland(
   mount: HTMLElement,
   onSlotTap: (slot: number) => void,
   themeName?: string,
+  readOnly = false,
+  extra: IslandExtraOptions = {},
 ): IslandHandle {
   const state: IslandState = { items: [], selectedItemId: null };
-  const scene = new IslandScene(onSlotTap, state, islandTheme(themeName));
+  const theme = islandTheme(themeName);
+  const scene = new IslandScene(onSlotTap, state, theme, readOnly, extra);
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: mount,
-    backgroundColor: "#59c4ef",
+    backgroundColor: theme.seaColor,
     scale: {
       mode: Phaser.Scale.RESIZE,
       autoCenter: Phaser.Scale.CENTER_BOTH,
@@ -721,6 +1367,14 @@ export function createIsland(
       const island = game.scene.getScene("island") as IslandScene | undefined;
       if (island && island.sys.isActive()) {
         island.applyState(items, selectedItemId);
+      }
+    },
+    playVoyage(direction, onDone) {
+      const island = game.scene.getScene("island") as IslandScene | undefined;
+      if (island && island.sys.isActive()) {
+        island.playVoyage(direction, onDone);
+      } else {
+        onDone();
       }
     },
     destroy() {

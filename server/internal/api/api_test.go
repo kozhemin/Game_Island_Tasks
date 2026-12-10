@@ -176,11 +176,15 @@ func TestWalletReportsBonus(t *testing.T) {
 	response := getJSON(t, child, testServer.URL+"/api/wallet")
 	requireStatus(t, response, http.StatusOK)
 	payload := decodeBody[struct {
-		Balance int `json:"balance"`
-		Bonus   int `json:"bonus"`
+		Balance         int `json:"balance"`
+		Bonus           int `json:"bonus"`
+		OperationsTotal int `json:"operations_total"`
 	}](t, response)
 	if payload.Balance != 0 || payload.Bonus != 0 {
 		t.Fatalf("баланс %d, бонус %d — ожидалось 0 и 0", payload.Balance, payload.Bonus)
+	}
+	if payload.OperationsTotal != 0 {
+		t.Fatalf("всего операций %d, ожидалось 0", payload.OperationsTotal)
 	}
 }
 
@@ -190,8 +194,8 @@ func TestCatalogFilterByIsland(t *testing.T) {
 
 	response := getJSON(t, child, testServer.URL+"/api/shop/catalog")
 	items := decodeBody[[]map[string]any](t, response)
-	if len(items) != 10 {
-		t.Fatalf("без фильтра предметов %d, ожидалось 10", len(items))
+	if len(items) != 14 {
+		t.Fatalf("без фильтра предметов %d, ожидалось 14", len(items))
 	}
 
 	response = getJSON(t, child, testServer.URL+"/api/shop/catalog?island_id=1")
@@ -200,8 +204,68 @@ func TestCatalogFilterByIsland(t *testing.T) {
 		t.Fatalf("для первого острова предметов %d, ожидалось 10", len(items))
 	}
 
+	response = getJSON(t, child, testServer.URL+"/api/shop/catalog?island_id=2")
+	items = decodeBody[[]map[string]any](t, response)
+	if len(items) != 4 {
+		t.Fatalf("для ледяного острова предметов %d, ожидалось 4", len(items))
+	}
+
 	response = getJSON(t, child, testServer.URL+"/api/shop/catalog?island_id=abc")
 	requireStatus(t, response, http.StatusBadRequest)
+}
+
+func TestParentIslandView(t *testing.T) {
+	testServer := newTestServer(t)
+	child := login(t, testServer, "child", "c1")
+	parent := login(t, testServer, "parent", "p1")
+
+	response := getJSON(t, child, testServer.URL+"/api/parent/island")
+	requireStatus(t, response, http.StatusForbidden)
+
+	response = getJSON(t, parent, testServer.URL+"/api/parent/island")
+	requireStatus(t, response, http.StatusOK)
+	view := decodeBody[struct {
+		Islands []struct {
+			Key      string `json:"key"`
+			Name     string `json:"name"`
+			Unlocked bool   `json:"unlocked"`
+		} `json:"islands"`
+		Items []map[string]any `json:"items"`
+	}](t, response)
+	if len(view.Islands) != 2 {
+		t.Fatalf("островов %d, ожидалось 2 (включая закрытый)", len(view.Islands))
+	}
+	if view.Islands[0].Key != "main" || !view.Islands[0].Unlocked {
+		t.Fatalf("главный остров: %+v", view.Islands[0])
+	}
+	if view.Islands[1].Key != "ice" || view.Islands[1].Unlocked {
+		t.Fatalf("ледяной остров должен быть виден родителю как закрытый: %+v", view.Islands[1])
+	}
+	if len(view.Items) != 0 {
+		t.Fatalf("предметов %d, ожидалось 0", len(view.Items))
+	}
+}
+
+func TestParentBonuses(t *testing.T) {
+	testServer := newTestServer(t)
+	child := login(t, testServer, "child", "c1")
+	parent := login(t, testServer, "parent", "p1")
+
+	response := getJSON(t, child, testServer.URL+"/api/parent/bonuses")
+	requireStatus(t, response, http.StatusForbidden)
+
+	response = getJSON(t, parent, testServer.URL+"/api/parent/bonuses")
+	requireStatus(t, response, http.StatusOK)
+	payload := decodeBody[struct {
+		Bonus   int `json:"bonus"`
+		Entries []struct {
+			Amount int    `json:"amount"`
+			Basis  string `json:"basis"`
+		} `json:"entries"`
+	}](t, response)
+	if payload.Bonus != 0 || len(payload.Entries) != 0 {
+		t.Fatalf("бонус %d, записей %d — ожидалось 0 и 0", payload.Bonus, len(payload.Entries))
+	}
 }
 
 func TestFullLoopOverHTTP(t *testing.T) {

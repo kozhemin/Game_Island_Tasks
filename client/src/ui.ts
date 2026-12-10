@@ -56,6 +56,28 @@ export function confirmDialog(message: string, confirmLabel = "Подтверд�
   });
 }
 
+// showInfoDialog — explanatory hint: tap to close, for hints about balance/bonus chips and the like.
+// The body is HTML assembled by the caller; all user data must be passed through escapeHtml beforehand.
+export function showInfoDialog(title: string, bodyHtml: string, closeLabel = "Понятно"): void {
+  const root = overlayRoot();
+  const backdrop = document.createElement("div");
+  backdrop.className = "modal-backdrop";
+  backdrop.innerHTML = `
+    <div class="modal">
+      <p class="modal-title">${escapeHtml(title)}</p>
+      <div class="modal-info-body">${bodyHtml}</div>
+      <div class="modal-buttons">
+        <button class="btn btn-primary" data-answer="ok" type="button">${escapeHtml(closeLabel)}</button>
+      </div>
+    </div>`;
+  root.appendChild(backdrop);
+  const close = () => backdrop.remove();
+  backdrop.querySelector<HTMLButtonElement>('[data-answer="ok"]')!.addEventListener("click", close);
+  backdrop.addEventListener("click", (event) => {
+    if (event.target === backdrop) close();
+  });
+}
+
 export function setConnectionBanner(show: boolean): void {
   const root = overlayRoot();
   let banner = root.querySelector<HTMLElement>(".conn-banner");
