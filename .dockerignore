@@ -1,0 +1,7 @@
+.git
+.env
+data/
+bin/
+client/node_modules/
+client/dist/
+server/internal/web/dist/

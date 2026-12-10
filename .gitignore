@@ -1,0 +1,10 @@
+.DS_Store
+.env
+bin/
+data/
+
+client/node_modules/
+client/dist/
+
+server/internal/web/dist/assets/
+server/server

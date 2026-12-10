@@ -1,0 +1,1 @@
+ALTER TABLE catalog_items ADD COLUMN island_id INTEGER NOT NULL DEFAULT 1 REFERENCES islands(id);
