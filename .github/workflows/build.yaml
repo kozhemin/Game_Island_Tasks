@@ -1,6 +1,6 @@
 # Сборка и публикация образа «Остров дел» в GHCR.
 #
-# Триггеры: push в main (публикует образ), pull_request в main (только сборка,
+# Триггеры: push в master/main (публикует образ), pull_request (только сборка,
 # без публикации), workflow_dispatch (ручная пересборка/публикация).
 # Образ: ghcr.io/kozhemin/island:<version из island/config.yaml> и :latest.
 #
@@ -12,9 +12,11 @@ name: Build app
 on:
   push:
     branches:
+      - master
       - main
   pull_request:
     branches:
+      - master
       - main
   workflow_dispatch:
 
@@ -27,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       architectures: ${{ steps.info.outputs.architectures }}
-      build_matrix: ${{ steps.matrix.outputs.build_matrix }}
+      build_matrix: ${{ steps.matrix.outputs.matrix }}
       image_name: ${{ steps.normalize.outputs.image_name }}
       registry_prefix: ${{ steps.normalize.outputs.registry_prefix }}
       version: ${{ steps.normalize.outputs.version }}

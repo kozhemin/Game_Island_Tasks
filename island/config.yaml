@@ -6,7 +6,7 @@ name: "Остров дел"
 version: "1.0.0"
 slug: island
 description: "Семейная игра для ребёнка: ежедневные задания, монеты, магазин и свой остров"
-url: "https://github.com/kozhemin/Game_Island_Tasks/tree/main/island"
+url: "https://github.com/kozhemin/Game_Island_Tasks/tree/master/island"
 arch:
   - aarch64
   - amd64
