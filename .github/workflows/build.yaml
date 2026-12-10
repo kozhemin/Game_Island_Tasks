@@ -4,9 +4,9 @@
 # без публикации), workflow_dispatch (ручная пересборка/публикация).
 # Образ: ghcr.io/kozhemin/island:<version из island/config.yaml> и :latest.
 #
-# ВАЖНО (один раз, после первого успешного publish): сделать пакет публичным —
-# GitHub → Packages → island → Package settings → Change visibility → Public.
-# Supervisor тянет образ без учёток, приватный пакет не скачается.
+# ВАЖНО: Supervisor тянет образ без учёток, поэтому пакет должен быть публичным.
+# Для публичного репозитория GHCR отдаёт образы анонимно (проверено); если pull
+# не проходит — Packages → island → Package settings → Change visibility → Public.
 name: Build app
 
 on:
@@ -14,6 +14,13 @@ on:
     branches:
       - master
       - main
+    paths:
+      # Пересборка нужна только при изменениях приложения и самого workflow:
+      # коммиты только в документацию (README, *.md вне island/) сборку не вызывают.
+      - 'island/**'
+      - 'server/**'
+      - 'client/**'
+      - '.github/workflows/build.yaml'
   pull_request:
     branches:
       - master
