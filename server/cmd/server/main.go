@@ -51,6 +51,10 @@ func main() {
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
+		// FileServer не знает про .webmanifest и отдаёт text/plain; манифесту нужен его MIME.
+		if strings.HasSuffix(r.URL.Path, ".webmanifest") {
+			w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+		}
 		fileServer.ServeHTTP(w, r)
 	}))
 

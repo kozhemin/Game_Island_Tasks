@@ -3,7 +3,7 @@
 # в ghcr.io/kozhemin/island; Supervisor скачивает тег, равный `version`.
 # При смене version сначала должен собраться образ с этим тегом (см. HOME_ASSISTANT.md).
 name: "Остров дел"
-version: "1.0.0"
+version: "1.1.0"
 slug: island
 description: "Семейная игра для ребёнка: ежедневные задания, монеты, магазин и свой остров"
 url: "https://github.com/kozhemin/Game_Island_Tasks/tree/master/island"
@@ -16,6 +16,10 @@ ports_description:
   8099/tcp: "Веб-интерфейс игры"
 webui: "http://[HOST]:[PORT:8099]"
 watchdog: "http://[HOST]:[PORT:8099]/healthz"
+# Иконка и название приложения в сайдбаре HA (mdi:island — остров с пальмой).
+# Сайдбар-панель появляется при включённом ingress; см. HOME_ASSISTANT.md, п. 8.
+panel_icon: mdi:island
+panel_title: "Остров дел"
 # Бэкап с остановкой приложения: снимок работающей SQLite-базы может быть несогласованным.
 backup: cold
 image: "ghcr.io/kozhemin/island"
