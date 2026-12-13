@@ -128,6 +128,93 @@ const ICONS: Record<string, string> = {
     '<line x1="26" y1="29" x2="26" y2="38" stroke="#a9cfe3" stroke-width="2"/>' +
     '<line x1="38" y1="29" x2="38" y2="38" stroke="#a9cfe3" stroke-width="2"/>' +
     '<path d="M24 50 A8 8 0 0 1 40 50 Z" fill="#5d8aa8"/>',
+  snowdrift:
+    '<ellipse cx="32" cy="52" rx="24" ry="6" fill="#c9dcec" opacity="0.55"/>' +
+    '<ellipse cx="32" cy="47" rx="22" ry="11" fill="#ffffff"/>' +
+    '<ellipse cx="20" cy="41" rx="11" ry="8" fill="#f4fafe"/>' +
+    '<ellipse cx="43" cy="44" rx="8" ry="5" fill="#dcecf7"/>',
+  snowbush:
+    '<circle cx="23" cy="38" r="10" fill="#2e7d32"/>' +
+    '<circle cx="41" cy="38" r="10" fill="#2e7d32"/>' +
+    '<circle cx="32" cy="30" r="11" fill="#388e3c"/>' +
+    '<ellipse cx="23" cy="31" rx="8" ry="4" fill="#ffffff"/>' +
+    '<ellipse cx="41" cy="31" rx="8" ry="4" fill="#ffffff"/>' +
+    '<ellipse cx="32" cy="22" rx="9" ry="4.5" fill="#ffffff"/>',
+  snowtree:
+    '<rect x="29" y="48" width="6" height="8" rx="1" fill="#5d4037"/>' +
+    '<polygon points="14,48 50,48 32,30" fill="#388e3c"/>' +
+    '<polygon points="17,36 47,36 32,20" fill="#43a047"/>' +
+    '<polygon points="21,25 43,25 32,10" fill="#4caf50"/>' +
+    '<ellipse cx="20" cy="46" rx="6" ry="3" fill="#ffffff"/>' +
+    '<ellipse cx="44" cy="46" rx="6" ry="3" fill="#ffffff"/>' +
+    '<ellipse cx="24" cy="34" rx="5" ry="2.5" fill="#ffffff"/>' +
+    '<ellipse cx="40" cy="34" rx="5" ry="2.5" fill="#ffffff"/>' +
+    '<ellipse cx="32" cy="14" rx="4" ry="2.5" fill="#ffffff"/>',
+  campfire:
+    '<ellipse cx="32" cy="50" rx="18" ry="5" fill="#6d4c41"/>' +
+    '<ellipse cx="32" cy="46" rx="15" ry="4.5" fill="#8d6e63"/>' +
+    '<polygon points="32,14 22,44 42,44" fill="#ff7043"/>' +
+    '<polygon points="32,24 26,44 38,44" fill="#ffa726"/>' +
+    '<polygon points="32,32 29,44 35,44" fill="#ffd23f"/>',
+  polarbear:
+    '<ellipse cx="32" cy="53" rx="18" ry="5" fill="#c9dcec" opacity="0.55"/>' +
+    '<ellipse cx="32" cy="42" rx="16" ry="13" fill="#ffffff"/>' +
+    '<circle cx="22" cy="18" r="5" fill="#eceff1"/>' +
+    '<circle cx="42" cy="18" r="5" fill="#eceff1"/>' +
+    '<circle cx="32" cy="24" r="12" fill="#ffffff"/>' +
+    '<circle cx="27" cy="22" r="1.8" fill="#33261a"/>' +
+    '<circle cx="37" cy="22" r="1.8" fill="#33261a"/>' +
+    '<ellipse cx="32" cy="28" rx="4" ry="3" fill="#eceff1"/>' +
+    '<circle cx="32" cy="27" r="1.6" fill="#33261a"/>',
+  rink:
+    '<ellipse cx="32" cy="40" rx="26" ry="13" fill="#e1f5fe"/>' +
+    '<ellipse cx="32" cy="40" rx="26" ry="13" fill="none" stroke="#81d4fa" stroke-width="3"/>' +
+    '<ellipse cx="32" cy="40" rx="18" ry="8.5" fill="none" stroke="#b3e5fc" stroke-width="2"/>' +
+    '<path d="M20 38 Q32 34 44 38" stroke="#ffffff" stroke-width="2" fill="none"/>' +
+    '<path d="M24 43 Q32 40 40 43" stroke="#ffffff" stroke-width="1.5" fill="none"/>',
+  owl:
+    '<ellipse cx="32" cy="55" rx="14" ry="4" fill="#c9dcec" opacity="0.55"/>' +
+    '<ellipse cx="32" cy="42" rx="13" ry="14" fill="#eceff1"/>' +
+    '<ellipse cx="21.5" cy="43" rx="5" ry="9.5" fill="#cfd8dc"/>' +
+    '<ellipse cx="42.5" cy="43" rx="5" ry="9.5" fill="#cfd8dc"/>' +
+    '<ellipse cx="32" cy="46" rx="6" ry="4" fill="#ffffff"/>' +
+    '<polygon points="22.5,13.5 27,15.5 23.5,19" fill="#cfd8dc"/>' +
+    '<polygon points="41.5,13.5 37,15.5 40.5,19" fill="#cfd8dc"/>' +
+    '<circle cx="32" cy="21" r="11.5" fill="#fafafa"/>' +
+    '<circle cx="27.5" cy="20" r="4" fill="#ffffff" stroke="#cfd8dc" stroke-width="1"/>' +
+    '<circle cx="36.5" cy="20" r="4" fill="#ffffff" stroke="#cfd8dc" stroke-width="1"/>' +
+    '<circle cx="27.5" cy="20" r="1.8" fill="#33261a"/>' +
+    '<circle cx="36.5" cy="20" r="1.8" fill="#33261a"/>' +
+    '<polygon points="30,25 34,25 32,29" fill="#ffa726"/>',
+  snowmountain:
+    '<polygon points="10,52 54,52 32,14" fill="#90a4ae"/>' +
+    '<polygon points="32,14 25,26 29,24 32,28 35,24 39,26" fill="#ffffff"/>' +
+    '<polygon points="42,52 58,52 50,34" fill="#78909c"/>' +
+    '<polygon points="50,34 46,41 50,39 54,41" fill="#ffffff"/>',
+  yeti:
+    '<ellipse cx="32" cy="55" rx="16" ry="4.5" fill="#c9dcec" opacity="0.55"/>' +
+    '<ellipse cx="15" cy="33" rx="5" ry="10" fill="#f5f5f5" transform="rotate(-18 15 33)"/>' +
+    '<ellipse cx="49" cy="33" rx="5" ry="10" fill="#f5f5f5" transform="rotate(18 49 33)"/>' +
+    '<ellipse cx="32" cy="44" rx="14" ry="12" fill="#fafafa"/>' +
+    '<circle cx="32" cy="22" r="12" fill="#fafafa"/>' +
+    '<ellipse cx="32" cy="24" rx="8" ry="7" fill="#cfd8dc"/>' +
+    '<circle cx="29" cy="22" r="1.6" fill="#33261a"/>' +
+    '<circle cx="35" cy="22" r="1.6" fill="#33261a"/>' +
+    '<ellipse cx="32" cy="27" rx="3" ry="2" fill="#90a4ae"/>' +
+    '<ellipse cx="26" cy="53" rx="5" ry="3" fill="#f5f5f5"/>' +
+    '<ellipse cx="38" cy="53" rx="5" ry="3" fill="#f5f5f5"/>',
+  icepalace:
+    '<rect x="10" y="24" width="8" height="30" fill="#81d4fa"/>' +
+    '<rect x="46" y="24" width="8" height="30" fill="#81d4fa"/>' +
+    '<polygon points="9,24 19,24 14,14" fill="#4fc3f7"/>' +
+    '<polygon points="45,24 55,24 50,14" fill="#4fc3f7"/>' +
+    '<rect x="14" y="30" width="36" height="24" rx="2" fill="#b3e5fc"/>' +
+    '<rect x="26" y="16" width="12" height="16" fill="#81d4fa"/>' +
+    '<polygon points="24,16 40,16 32,6" fill="#4fc3f7"/>' +
+    '<rect x="28" y="42" width="8" height="12" rx="3" fill="#0288d1"/>' +
+    '<rect x="18" y="34" width="5" height="5" fill="#e1f5fe"/>' +
+    '<rect x="41" y="34" width="5" height="5" fill="#e1f5fe"/>' +
+    '<circle cx="32" cy="22" r="2" fill="#e1f5fe"/>',
   fallback: '<circle cx="32" cy="32" r="18" fill="#b0bec5"/>',
 };
 

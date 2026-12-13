@@ -106,12 +106,17 @@ const HERO_INTERACTIONS: Record<string, { action: HeroActionKind; offsetY: numbe
   house: { action: "sit", offsetY: 34, duration: 2400 },
   icehut: { action: "sit", offsetY: 34, duration: 2400 },
   hut: { action: "sit", offsetY: 34, duration: 2400 },
+  // У костра герой тоже приседает — греется.
+  campfire: { action: "sit", offsetY: 30, duration: 2400 },
   // Животные (в том числе с будущих локаций): герой играет с ними и «гладит» — появляются сердечки.
   cat: { action: "play", offsetY: 32, duration: 2800 },
   dog: { action: "play", offsetY: 32, duration: 2800 },
   snowman: { action: "play", offsetY: 32, duration: 2800 },
   penguin: { action: "play", offsetY: 32, duration: 2800 },
   walrus: { action: "play", offsetY: 32, duration: 2800 },
+  polarbear: { action: "play", offsetY: 32, duration: 2800 },
+  owl: { action: "play", offsetY: 32, duration: 2800 },
+  yeti: { action: "play", offsetY: 32, duration: 2800 },
 };
 
 export function islandTheme(themeName?: string): IslandTheme {
@@ -291,6 +296,10 @@ class IslandScene extends Phaser.Scene {
 
     this.animated.forEach((object) => this.tweens.killTweensOf(object));
     this.animated = [];
+    // Убиваем твины содержимого слотов (в т.ч. idle-анимаций предметов) перед перестроением.
+    for (const slotObject of this.slots) {
+      slotObject.container.list.forEach((child) => this.tweens.killTweensOf(child));
+    }
 
     const nextOccupants = new Map<number, number>();
     this.state.items.forEach((item) => {
@@ -312,6 +321,7 @@ class IslandScene extends Phaser.Scene {
         const item = this.add.graphics();
         drawItem(item, occupant.kind);
         slotObject.container.add(item);
+        this.startItemIdle(slotObject.container, occupant.kind, item);
         const isNew =
           !this.firstBuild &&
           (!this.previousOccupants.has(slotObject.fraction.slot) ||
@@ -804,6 +814,28 @@ class IslandScene extends Phaser.Scene {
       this.time.delayedCall(350 + i * 850, () => this.spawnHeart());
     }
     this.heroTimers.push(this.time.delayedCall(duration, () => this.finishActionAndRest()));
+  }
+
+  /**
+   * Мягкие idle-анимации «живых» предметов: медвежонок плавно качается (кувыркается),
+   * полярная сова поворачивает голову. Твины убиваются в rebuild() перед перестроением.
+   */
+  private startItemIdle(
+    container: Phaser.GameObjects.Container,
+    kind: string,
+    body: Phaser.GameObjects.Graphics,
+  ): void {
+    if (kind === "polarbear") {
+      this.tweens.add({ targets: body, angle: 8, duration: 2400, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+      return;
+    }
+    if (kind === "owl") {
+      const head = this.add.graphics();
+      drawOwlHead(head);
+      head.setPosition(0, -13);
+      container.add(head);
+      this.tweens.add({ targets: head, angle: 38, duration: 2800, yoyo: true, repeat: -1, ease: "Sine.inOut" });
+    }
   }
 
   private spawnHeart(): void {
@@ -1310,12 +1342,192 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillPath();
       break;
     }
+    case "snowdrift": {
+      graphics.fillStyle(0xc9dcec, 0.55);
+      graphics.fillEllipse(0, 20, 48, 12);
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillEllipse(0, 14, 44, 22);
+      graphics.fillStyle(0xf4fafe, 1);
+      graphics.fillEllipse(-11, 9, 22, 16);
+      graphics.fillStyle(0xdcecf7, 1);
+      graphics.fillEllipse(11, 15, 16, 10);
+      break;
+    }
+    case "snowbush": {
+      graphics.fillStyle(0x2e7d32, 1);
+      graphics.fillCircle(-9, 5, 10);
+      graphics.fillCircle(9, 5, 10);
+      graphics.fillStyle(0x388e3c, 1);
+      graphics.fillCircle(0, -3, 11);
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillEllipse(-9, -2, 16, 8);
+      graphics.fillEllipse(9, -2, 16, 8);
+      graphics.fillEllipse(0, -11, 18, 9);
+      break;
+    }
+    case "snowtree": {
+      graphics.fillStyle(0x5d4037, 1);
+      graphics.fillRect(-3, 18, 6, 9);
+      graphics.fillStyle(0x388e3c, 1);
+      graphics.fillTriangle(-17, 18, 17, 18, 0, -1);
+      graphics.fillStyle(0x43a047, 1);
+      graphics.fillTriangle(-13, 5, 13, 5, 0, -12);
+      graphics.fillStyle(0x4caf50, 1);
+      graphics.fillTriangle(-9, -7, 9, -7, 0, -22);
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillEllipse(-12, 16, 12, 6);
+      graphics.fillEllipse(12, 16, 12, 6);
+      graphics.fillEllipse(-8, 4, 10, 5);
+      graphics.fillEllipse(8, 4, 10, 5);
+      graphics.fillEllipse(0, -18, 8, 5);
+      break;
+    }
+    case "campfire": {
+      graphics.fillStyle(0x6d4c41, 1);
+      graphics.fillEllipse(0, 19, 38, 10);
+      graphics.fillStyle(0x8d6e63, 1);
+      graphics.fillEllipse(0, 15, 32, 9);
+      graphics.fillStyle(0xff7043, 1);
+      graphics.fillTriangle(0, -16, -11, 14, 11, 14);
+      graphics.fillStyle(0xffa726, 1);
+      graphics.fillTriangle(0, -7, -7, 14, 7, 14);
+      graphics.fillStyle(0xffd23f, 1);
+      graphics.fillTriangle(0, 1, -4, 14, 4, 14);
+      break;
+    }
+    case "polarbear": {
+      graphics.fillStyle(0xc9dcec, 0.55);
+      graphics.fillEllipse(0, 22, 38, 10);
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillEllipse(0, 11, 34, 26);
+      graphics.fillStyle(0xeceff1, 1);
+      graphics.fillCircle(-8, -14, 5);
+      graphics.fillCircle(8, -14, 5);
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillCircle(0, -6, 12);
+      graphics.fillStyle(0x33261a, 1);
+      graphics.fillCircle(-4.5, -8, 1.8);
+      graphics.fillCircle(4.5, -8, 1.8);
+      graphics.fillStyle(0xeceff1, 1);
+      graphics.fillEllipse(0, -2, 9, 7);
+      graphics.fillStyle(0x33261a, 1);
+      graphics.fillCircle(0, -3.5, 1.7);
+      break;
+    }
+    case "rink": {
+      graphics.fillStyle(0xe1f5fe, 1);
+      graphics.fillEllipse(0, 10, 50, 26);
+      graphics.lineStyle(3, 0x81d4fa, 1);
+      graphics.strokeEllipse(0, 10, 50, 26);
+      graphics.lineStyle(2, 0xb3e5fc, 1);
+      graphics.strokeEllipse(0, 10, 36, 17);
+      graphics.lineStyle(2, 0xffffff, 1);
+      graphics.beginPath();
+      graphics.moveTo(-12, 8);
+      graphics.lineTo(-4, 6);
+      graphics.moveTo(2, 12);
+      graphics.lineTo(10, 10);
+      graphics.strokePath();
+      break;
+    }
+    case "owl": {
+      // Тело; голову рисует drawOwlHead отдельным объектом — она поворачивается (idle-анимация).
+      graphics.fillStyle(0xc9dcec, 0.55);
+      graphics.fillEllipse(0, 22, 30, 8);
+      graphics.fillStyle(0xeceff1, 1);
+      graphics.fillEllipse(0, 9, 27, 28);
+      graphics.fillStyle(0xcfd8dc, 1);
+      graphics.fillEllipse(-11, 10, 10, 19);
+      graphics.fillEllipse(11, 10, 10, 19);
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillEllipse(0, 14, 12, 10);
+      break;
+    }
+    case "snowmountain": {
+      graphics.fillStyle(0x90a4ae, 1);
+      graphics.fillTriangle(-23, 22, 23, 22, 0, -20);
+      graphics.fillStyle(0xffffff, 1);
+      graphics.fillPoints(
+        [
+          new Phaser.Geom.Point(0, -20),
+          new Phaser.Geom.Point(-8, -6),
+          new Phaser.Geom.Point(-3, -9),
+          new Phaser.Geom.Point(0, -4),
+          new Phaser.Geom.Point(3, -9),
+          new Phaser.Geom.Point(8, -6),
+        ],
+        true,
+      );
+      graphics.fillStyle(0xb0bec5, 1);
+      graphics.fillEllipse(-14, 22, 18, 8);
+      graphics.fillEllipse(15, 22, 16, 7);
+      break;
+    }
+    case "yeti": {
+      graphics.fillStyle(0xc9dcec, 0.55);
+      graphics.fillEllipse(0, 23, 34, 9);
+      graphics.fillStyle(0xf5f5f5, 1);
+      graphics.fillEllipse(-16, 2, 10, 20);
+      graphics.fillEllipse(16, 2, 10, 20);
+      graphics.fillStyle(0xfafafa, 1);
+      graphics.fillEllipse(0, 10, 28, 26);
+      graphics.fillCircle(0, -10, 12);
+      graphics.fillStyle(0xcfd8dc, 1);
+      graphics.fillEllipse(0, -8, 16, 13);
+      graphics.fillStyle(0x33261a, 1);
+      graphics.fillCircle(-3.5, -10, 1.7);
+      graphics.fillCircle(3.5, -10, 1.7);
+      graphics.fillStyle(0x90a4ae, 1);
+      graphics.fillEllipse(0, -4, 6, 4);
+      graphics.fillStyle(0xf5f5f5, 1);
+      graphics.fillEllipse(-7, 22, 10, 6);
+      graphics.fillEllipse(7, 22, 10, 6);
+      break;
+    }
+    case "icepalace": {
+      graphics.fillStyle(0x81d4fa, 1);
+      graphics.fillRect(-22, -2, 9, 26);
+      graphics.fillRect(13, -2, 9, 26);
+      graphics.fillStyle(0x4fc3f7, 1);
+      graphics.fillTriangle(-24, -2, -11, -2, -17.5, -12);
+      graphics.fillTriangle(11, -2, 24, -2, 17.5, -12);
+      graphics.fillStyle(0xb3e5fc, 1);
+      graphics.fillRect(-15, 2, 30, 22);
+      graphics.fillStyle(0x81d4fa, 1);
+      graphics.fillRect(-6, -12, 12, 16);
+      graphics.fillStyle(0x4fc3f7, 1);
+      graphics.fillTriangle(-8, -12, 8, -12, 0, -24);
+      graphics.fillStyle(0x0288d1, 1);
+      graphics.fillRoundedRect(-4, 14, 8, 10, 3);
+      graphics.fillStyle(0xe1f5fe, 1);
+      graphics.fillRect(-11, 6, 5, 5);
+      graphics.fillRect(6, 6, 5, 5);
+      graphics.fillCircle(0, -6, 2);
+      break;
+    }
     default: {
       graphics.fillStyle(0xb0bec5, 1);
       graphics.fillCircle(0, 6, 18);
       break;
     }
   }
+}
+
+/** Голова полярной совы: рисуется вокруг (0,0) — объект вращается вокруг центра («поворачивает голову»). */
+function drawOwlHead(graphics: Phaser.GameObjects.Graphics): void {
+  graphics.fillStyle(0xcfd8dc, 1);
+  graphics.fillTriangle(-10, -4, -5, -9, -8, -13);
+  graphics.fillTriangle(10, -4, 5, -9, 8, -13);
+  graphics.fillStyle(0xfafafa, 1);
+  graphics.fillCircle(0, 0, 11);
+  graphics.fillStyle(0xffffff, 1);
+  graphics.fillCircle(-4.5, -1, 4.2);
+  graphics.fillCircle(4.5, -1, 4.2);
+  graphics.fillStyle(0x33261a, 1);
+  graphics.fillCircle(-4.5, -1, 1.9);
+  graphics.fillCircle(4.5, -1, 1.9);
+  graphics.fillStyle(0xffa726, 1);
+  graphics.fillTriangle(-2, 4, 2, 4, 0, 8);
 }
 
 function drawSeaLife(art: Phaser.GameObjects.Graphics, type: string): void {

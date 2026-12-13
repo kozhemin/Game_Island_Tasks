@@ -37,14 +37,17 @@ func TestSeedData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(catalog) != 14 {
-		t.Fatalf("в каталоге %d предметов, ожидалось 14", len(catalog))
+	if len(catalog) != 24 {
+		t.Fatalf("в каталоге %d предметов, ожидалось 24", len(catalog))
 	}
 	kinds := make(map[string]bool)
 	for _, item := range catalog {
 		kinds[item.Kind] = true
 	}
-	for _, kind := range []string{"garden", "cat", "dog", "hut", "snowman", "penguin", "walrus", "icehut"} {
+	for _, kind := range []string{
+		"garden", "cat", "dog", "hut", "snowman", "penguin", "walrus", "icehut",
+		"snowdrift", "snowbush", "snowtree", "campfire", "polarbear", "rink", "owl", "snowmountain", "yeti", "icepalace",
+	} {
 		if !kinds[kind] {
 			t.Fatalf("в каталоге нет предмета с типом %q", kind)
 		}
@@ -551,7 +554,11 @@ func TestPlacement(t *testing.T) {
 	ctx := context.Background()
 	giveCoins(t, gameStore, 100)
 
-	catalog, err := gameStore.ListCatalog(ctx, 0)
+	islands, err := gameStore.ListIslands(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := gameStore.ListCatalog(ctx, islands[0].ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -648,8 +655,8 @@ func TestCatalogPerIsland(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all) != 15 {
-		t.Fatalf("всего предметов %d, ожидалось 15", len(all))
+	if len(all) != 25 {
+		t.Fatalf("всего предметов %d, ожидалось 25", len(all))
 	}
 
 	penguin, err := gameStore.Purchase(ctx, northCatalog[0].ID, "op-ice-1")

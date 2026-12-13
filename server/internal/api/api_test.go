@@ -194,8 +194,8 @@ func TestCatalogFilterByIsland(t *testing.T) {
 
 	response := getJSON(t, child, testServer.URL+"/api/shop/catalog")
 	items := decodeBody[[]map[string]any](t, response)
-	if len(items) != 14 {
-		t.Fatalf("без фильтра предметов %d, ожидалось 14", len(items))
+	if len(items) != 24 {
+		t.Fatalf("без фильтра предметов %d, ожидалось 24", len(items))
 	}
 
 	response = getJSON(t, child, testServer.URL+"/api/shop/catalog?island_id=1")
@@ -206,8 +206,8 @@ func TestCatalogFilterByIsland(t *testing.T) {
 
 	response = getJSON(t, child, testServer.URL+"/api/shop/catalog?island_id=2")
 	items = decodeBody[[]map[string]any](t, response)
-	if len(items) != 4 {
-		t.Fatalf("для ледяного острова предметов %d, ожидалось 4", len(items))
+	if len(items) != 14 {
+		t.Fatalf("для ледяного острова предметов %d, ожидалось 14", len(items))
 	}
 
 	response = getJSON(t, child, testServer.URL+"/api/shop/catalog?island_id=abc")
