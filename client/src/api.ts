@@ -97,6 +97,7 @@ export interface Island {
 export interface ParentIslandView {
   islands: Island[];
   items: ChildItem[];
+  catalog: CatalogItem[];
 }
 
 export interface BonusEntry {
@@ -176,6 +177,23 @@ export interface RewardInput {
 export interface ConfirmResult {
   status: string;
   awarded: boolean;
+}
+
+export interface DevStatus {
+  enabled: boolean;
+}
+
+export interface PreviewTask {
+  title: string;
+  reward: number;
+  sort_order: number;
+}
+
+export interface FillIslandResult {
+  added: number;
+  bonus_awarded?: boolean;
+  bonus_amount?: number;
+  unlocked_island?: string;
 }
 
 export interface Me {
@@ -348,6 +366,43 @@ export const api = {
       body: form,
     });
   },
+
+  // ===== Режим разработчика (только при включённом DEV_MODE) =====
+
+  devStatus: () => request<DevStatus>("/api/dev/status"),
+
+  devGrantCoins: (amount: number, opId: string) =>
+    request<{ status: string; balance: number }>("/api/dev/grant-coins", {
+      method: "POST",
+      body: JSON.stringify({ amount, op_id: opId }),
+    }),
+
+  devGrantBonuses: (amount: number, opId: string) =>
+    request<{ status: string; bonus: number }>("/api/dev/grant-bonuses", {
+      method: "POST",
+      body: JSON.stringify({ amount, op_id: opId }),
+    }),
+
+  devSetIsland: (islandId: number, unlocked: boolean) =>
+    request<{ status: string; unlocked: boolean }>("/api/dev/island", {
+      method: "POST",
+      body: JSON.stringify({ island_id: islandId, unlocked }),
+    }),
+
+  devPreviewDay: (weekday: number) =>
+    request<{ weekday: number; tasks: PreviewTask[] }>(`/api/dev/preview-day?weekday=${weekday}`),
+
+  devSetHero: (unlocked: boolean) =>
+    request<{ status: string; unlocked: boolean }>("/api/dev/hero", {
+      method: "POST",
+      body: JSON.stringify({ unlocked }),
+    }),
+
+  devFillIsland: (islandId: number) =>
+    request<FillIslandResult>("/api/dev/fill-island", {
+      method: "POST",
+      body: JSON.stringify({ island_id: islandId }),
+    }),
 };
 
 export const backupExportUrl = "/api/parent/backup/export";

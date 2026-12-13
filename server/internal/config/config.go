@@ -13,6 +13,7 @@ type Config struct {
 	ParentPassword string
 	ChildLogin     string
 	ChildPassword  string
+	DevMode        bool
 }
 
 func Load() Config {
@@ -44,7 +45,18 @@ func Load() Config {
 	pick("CHILD_LOGIN", &cfg.ChildLogin)
 	pick("CHILD_PASSWORD", &cfg.ChildPassword)
 
+	cfg.DevMode = isTruthy(os.Getenv("DEV_MODE")) || isTruthy(fileValues["DEV_MODE"])
+
 	return cfg
+}
+
+func isTruthy(value string) bool {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "true", "yes":
+		return true
+	default:
+		return false
+	}
 }
 
 func readEnvFiles() map[string]string {

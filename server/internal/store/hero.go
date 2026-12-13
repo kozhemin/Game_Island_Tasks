@@ -36,6 +36,14 @@ func (s *Store) GetHeroStatus(ctx context.Context) (HeroStatus, error) {
 		return HeroStatus{}, err
 	}
 	status.Unlocked = status.ConfirmedCount >= HeroRequiredConfirmations
+	if !status.Unlocked {
+		// Режим разработчика может открыть героя принудительно, минуя порог подтверждений.
+		override, err := s.devHeroUnlocked(ctx)
+		if err != nil {
+			return HeroStatus{}, err
+		}
+		status.Unlocked = override
+	}
 
 	var mainIslandID int64
 	err = s.db.QueryRowContext(ctx, "SELECT id FROM islands WHERE key = 'main' ORDER BY id LIMIT 1").Scan(&mainIslandID)

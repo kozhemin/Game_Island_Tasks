@@ -32,6 +32,10 @@ func main() {
 
 	authManager := auth.NewManager(cfg.ParentLogin, cfg.ParentPassword, cfg.ChildLogin, cfg.ChildPassword, gameStore)
 	apiServer := api.New(gameStore, authManager)
+	apiServer.SetDevMode(cfg.DevMode)
+	if cfg.DevMode {
+		log.Printf("Режим разработчика включён (DEV_MODE): вкладка «Разработчик» в родительском кабинете")
+	}
 
 	mux := http.NewServeMux()
 	apiServer.Register(mux)

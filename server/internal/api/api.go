@@ -14,12 +14,18 @@ import (
 const sessionCookieName = "island_session"
 
 type Server struct {
-	store *store.Store
-	auth  *auth.Manager
+	store   *store.Store
+	auth    *auth.Manager
+	devMode bool
 }
 
 func New(store *store.Store, authManager *auth.Manager) *Server {
 	return &Server{store: store, auth: authManager}
+}
+
+// SetDevMode включает режим разработчика (эндпоинты /api/dev/*, кроме статуса).
+func (s *Server) SetDevMode(enabled bool) {
+	s.devMode = enabled
 }
 
 func (s *Server) Register(mux *http.ServeMux) {
@@ -71,6 +77,14 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("PUT /api/parent/settings", s.requireRole(auth.RoleParent, s.handlePutSettings))
 	mux.HandleFunc("GET /api/parent/backup/export", s.requireRole(auth.RoleParent, s.handleExportBackup))
 	mux.HandleFunc("POST /api/parent/backup/import", s.requireRole(auth.RoleParent, s.handleImportBackup))
+
+	mux.HandleFunc("GET /api/dev/status", s.requireRole(auth.RoleParent, s.handleDevStatus))
+	mux.HandleFunc("POST /api/dev/grant-coins", s.requireDev(s.handleDevGrantCoins))
+	mux.HandleFunc("POST /api/dev/grant-bonuses", s.requireDev(s.handleDevGrantBonuses))
+	mux.HandleFunc("POST /api/dev/island", s.requireDev(s.handleDevSetIsland))
+	mux.HandleFunc("GET /api/dev/preview-day", s.requireDev(s.handleDevPreviewDay))
+	mux.HandleFunc("POST /api/dev/hero", s.requireDev(s.handleDevSetHero))
+	mux.HandleFunc("POST /api/dev/fill-island", s.requireDev(s.handleDevFillIsland))
 }
 
 func (s *Server) requireAny(next http.HandlerFunc) http.HandlerFunc {

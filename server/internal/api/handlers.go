@@ -298,7 +298,12 @@ func (s *Server) handleParentIsland(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"islands": islands, "items": items})
+	catalog, err := s.store.ListCatalog(r.Context(), 0)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"islands": islands, "items": items, "catalog": catalog})
 }
 
 func (s *Server) handleParentBonuses(w http.ResponseWriter, r *http.Request) {

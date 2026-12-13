@@ -1766,6 +1766,45 @@ textarea.input {
   line-height: 1.45;
 }
 
+/* === Режим разработчика (DEV_MODE) === */
+
+.dev-card {
+  padding: 16px;
+  margin-bottom: 14px;
+}
+
+.dev-card .section-title {
+  margin-top: 0;
+}
+
+button.day-chip {
+  border: none;
+  cursor: pointer;
+}
+
+.dev-island-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dev-island-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.dev-island-row > .task-title {
+  flex: 1;
+}
+
+.dev-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .input-narrow {
   max-width: 140px;
 }

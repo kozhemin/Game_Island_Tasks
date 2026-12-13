@@ -43,10 +43,11 @@ type DailyTask struct {
 }
 
 type scheduledTemplate struct {
-	id     int64
-	title  string
-	reward int
-	days   []int
+	id        int64
+	title     string
+	reward    int
+	days      []int
+	sortOrder int
 }
 
 func (s *Store) EnsureTodayTasks(ctx context.Context, now time.Time) error {
@@ -73,7 +74,7 @@ func (s *Store) EnsureTodayTasks(ctx context.Context, now time.Time) error {
 }
 
 func (s *Store) enabledTemplates(ctx context.Context) ([]scheduledTemplate, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, title, reward, days FROM task_templates WHERE enabled = 1 ORDER BY sort_order, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, title, reward, days, sort_order FROM task_templates WHERE enabled = 1 ORDER BY sort_order, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +86,7 @@ func (s *Store) enabledTemplates(ctx context.Context) ([]scheduledTemplate, erro
 			template scheduledTemplate
 			daysText string
 		)
-		if err := rows.Scan(&template.id, &template.title, &template.reward, &daysText); err != nil {
+		if err := rows.Scan(&template.id, &template.title, &template.reward, &daysText, &template.sortOrder); err != nil {
 			return nil, err
 		}
 		template.days = parseDays(daysText)

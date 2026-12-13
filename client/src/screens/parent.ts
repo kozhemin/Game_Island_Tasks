@@ -2,12 +2,15 @@ import {
   api,
   backupExportUrl,
   errorMessage,
+  newOpId,
   REWARD_TYPE_LABELS,
   type ChildItem,
   type DailyTask,
   type FamilySettings,
+  type FillIslandResult,
   type ParentBonuses,
   type ParentIslandView,
+  type PreviewTask,
   type Reward,
   type RewardInput,
   type RewardRequest,
@@ -18,7 +21,7 @@ import { itemIcon } from "../icons";
 import { createIsland, type IslandHandle } from "../island";
 import { confirmDialog, escapeHtml, formatDate, formatDateTime, showToast } from "../ui";
 
-type ParentTab = "queue" | "history" | "templates" | "island" | "rewards" | "settings";
+type ParentTab = "queue" | "history" | "templates" | "island" | "rewards" | "settings" | "dev";
 
 const DAY_NAMES = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
 
@@ -68,6 +71,9 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
   let schedulingRequestId: number | null = null;
   let settings: FamilySettings | null = null;
   let importingBackup = false;
+  let devMode = false;
+  let previewDay: number | null = null;
+  let previewTasks: PreviewTask[] = [];
 
   root.innerHTML = `
     <div class="screen parent-screen">
@@ -82,6 +88,7 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
         <button class="tab" data-tab="island" type="button">Остров</button>
         <button class="tab" data-tab="rewards" type="button">Награды <span class="badge hidden" id="rewards-badge">0</span></button>
         <button class="tab" data-tab="settings" type="button">Настройки</button>
+        <button class="tab hidden" data-tab="dev" type="button">Разработчик</button>
       </nav>
       <main class="content" id="tab-content"><p class="empty">Загрузка…</p></main>
     </div>`;
@@ -106,7 +113,7 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
 
   async function refresh(): Promise<void> {
     if (uiBusy()) return;
-    const [nextPending, nextHistory, nextWallet, nextTemplates, nextIslandView, nextBonuses, nextRewards, nextRewardRequests, nextSettings] =
+    const [nextPending, nextHistory, nextWallet, nextTemplates, nextIslandView, nextBonuses, nextRewards, nextRewardRequests, nextSettings, nextDevStatus] =
       await Promise.all([
         api.pendingTasks(),
         api.history(),
@@ -117,6 +124,7 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
         api.parentRewards(),
         api.parentRewardRequests(),
         api.parentSettings(),
+        api.devStatus().catch(() => ({ enabled: false })),
       ]);
     // Пока запрос летел, пользователь мог открыть форму — не перерисовываем её поверх его ввода.
     if (uiBusy()) return;
@@ -130,6 +138,7 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     rewards = nextRewards;
     rewardRequests = nextRewardRequests;
     settings = nextSettings;
+    devMode = nextDevStatus.enabled;
     if (parentIslandId === null || !islandView.islands.some((island) => island.id === parentIslandId)) {
       parentIslandId = islandView.islands.find((island) => island.unlocked)?.id ?? islandView.islands[0]?.id ?? null;
     }
@@ -137,6 +146,11 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
   }
 
   function renderAll(): void {
+    const devTab = root.querySelector<HTMLButtonElement>('[data-tab="dev"]')!;
+    devTab.classList.toggle("hidden", !devMode);
+    if (tab === "dev" && !devMode) {
+      tab = "queue";
+    }
     root.querySelectorAll<HTMLButtonElement>(".tab").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.tab === tab);
     });
@@ -165,6 +179,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       renderRewards(content);
     } else if (tab === "settings") {
       renderSettings(content);
+    } else if (tab === "dev") {
+      renderDev(content);
     } else {
       renderTemplates(content);
     }
@@ -958,6 +974,202 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     }
   }
 
+  // ===== Режим разработчика (виден только при включённом DEV_MODE) =====
+
+  function renderDev(content: HTMLElement): void {
+    const islands = islandView?.islands ?? [];
+    const currentIsland = islands.find((island) => island.id === parentIslandId) ?? islands[0];
+    const grantCard = (id: string, title: string, note: string): string => `
+      <div class="card dev-card">
+        <h2 class="section-title">${title}</h2>
+        <p class="settings-note">${note}</p>
+        <div class="field field-row">
+          <input class="input input-narrow" id="${id}-amount" type="number" min="1" step="1" value="100" />
+          <button class="btn btn-primary" id="${id}-go" type="button">Выдать</button>
+        </div>
+        <div class="row-buttons">
+          <button class="btn btn-ghost btn-small" data-grant-preset="${id}" data-grant-value="100" type="button">100</button>
+          <button class="btn btn-ghost btn-small" data-grant-preset="${id}" data-grant-value="500" type="button">500</button>
+          <button class="btn btn-ghost btn-small" data-grant-preset="${id}" data-grant-value="1000" type="button">1000</button>
+        </div>
+      </div>`;
+
+    const islandRows =
+      islands.length === 0
+        ? `<p class="empty">Островов нет.</p>`
+        : islands
+            .map(
+              (island) => `
+                <div class="dev-island-row">
+                  <span class="task-title">${escapeHtml(island.name)}</span>
+                  <span class="task-status ${island.unlocked ? "confirmed" : "pending"}">${island.unlocked ? "открыт" : "закрыт"}</span>
+                  <button class="btn btn-ghost btn-small" data-dev-island="${island.id}" data-dev-island-unlocked="${island.unlocked ? "1" : "0"}" type="button">
+                    ${island.unlocked ? "Закрыть" : "Открыть"}
+                  </button>
+                </div>`,
+            )
+            .join("");
+
+    const dayChips = DAY_NAMES.map(
+      (name, index) =>
+        `<button class="day-chip${previewDay === index + 1 ? " on" : ""}" data-dev-day="${index + 1}" type="button">${name}</button>`,
+    ).join("");
+
+    content.innerHTML = `
+      ${grantCard("dev-coins", "Выдача монет", "Начисляет монеты ребёнку с записью в журнале кошелька; сумма — без лимита (до 1 000 000 за выдачу).")}
+      ${grantCard("dev-bonuses", "Выдача бонусов", "Начисляет мотивационные бонусы с записью в журнале бонусов — для проверки обмена на мечты.")}
+      <div class="card dev-card">
+        <h2 class="section-title">Острова</h2>
+        <p class="settings-note">Открытие и закрытие островов вручную. Бонус за прохождение при этом не начисляется — он выдаётся только реальным заполнением острова.</p>
+        <div class="dev-island-list">${islandRows}</div>
+      </div>
+      <div class="card dev-card">
+        <h2 class="section-title">Задания по дням недели</h2>
+        <p class="settings-note">Предпросмотр: какие включённые шаблоны попадут на выбранный день. Задания не создаются.</p>
+        <div class="day-checks">${dayChips}</div>
+        <div class="dev-preview-list" id="dev-preview-list">${previewListHtml()}</div>
+      </div>
+      <div class="card dev-card">
+        <h2 class="section-title">Герой</h2>
+        <p class="settings-note">Открывает героя в обход порога подтверждённых заданий (для теста настроек и сцены).</p>
+        <div class="row-buttons">
+          <button class="btn btn-primary" id="dev-hero-open" type="button">Открыть героя</button>
+          <button class="btn btn-ghost" id="dev-hero-close" type="button">Закрыть героя</button>
+        </div>
+      </div>
+      <div class="card dev-card">
+        <h2 class="section-title">Демо-заполнение острова</h2>
+        <p class="settings-note">
+          Бесплатно ставит на свободные места острова предметы каталога.
+          Когда все места заняты, начисляется бонус за прохождение и открывается следующий остров.
+        </p>
+        <div class="row-buttons">
+          <button class="btn btn-primary" id="dev-fill" type="button" ${currentIsland ? "" : "disabled"}>
+            ${currentIsland ? `Заполнить «${escapeHtml(currentIsland.name)}»` : "Заполнить остров"}
+          </button>
+        </div>
+      </div>`;
+
+    bindDevGrant("dev-coins", async (amount) => {
+      const result = await api.devGrantCoins(amount, newOpId());
+      showToast(`Начислено ${amount} монет · баланс ${result.balance}`);
+    });
+    bindDevGrant("dev-bonuses", async (amount) => {
+      const result = await api.devGrantBonuses(amount, newOpId());
+      showToast(`Начислено ${amount} бонусов · доступно ${result.bonus}`);
+    });
+
+    content.querySelectorAll<HTMLButtonElement>("[data-grant-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const input = root.querySelector<HTMLInputElement>(`#${btn.dataset.grantPreset}-amount`);
+        if (input) input.value = btn.dataset.grantValue ?? "100";
+      });
+    });
+
+    content.querySelectorAll<HTMLButtonElement>("[data-dev-island]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const islandId = Number(btn.dataset.devIsland);
+        const wasUnlocked = btn.dataset.devIslandUnlocked === "1";
+        void devSetIsland(islandId, !wasUnlocked);
+      });
+    });
+
+    content.querySelectorAll<HTMLButtonElement>("[data-dev-day]").forEach((btn) => {
+      btn.addEventListener("click", () => void showDayPreview(Number(btn.dataset.devDay)));
+    });
+
+    content.querySelector("#dev-hero-open")!.addEventListener("click", () => void devSetHero(true));
+    content.querySelector("#dev-hero-close")!.addEventListener("click", () => void devSetHero(false));
+    content.querySelector("#dev-fill")?.addEventListener("click", () => void devFillIsland());
+  }
+
+  function bindDevGrant(id: string, grant: (amount: number) => Promise<void>): void {
+    root.querySelector(`#${id}-go`)!.addEventListener("click", async () => {
+      const input = root.querySelector<HTMLInputElement>(`#${id}-amount`);
+      const amount = Number(input?.value);
+      if (!Number.isInteger(amount) || amount < 1 || amount > 1_000_000) {
+        showToast("Сумма — целое число от 1 до 1 000 000", true);
+        return;
+      }
+      try {
+        await grant(amount);
+        await refresh();
+      } catch (err) {
+        showToast(errorMessage(err), true);
+      }
+    });
+  }
+
+  function previewListHtml(): string {
+    if (previewDay === null) {
+      return `<p class="empty">Выбери день недели — покажем, какие задания будут включены.</p>`;
+    }
+    if (previewTasks.length === 0) {
+      return `<p class="empty">В этот день заданий нет.</p>`;
+    }
+    return previewTasks
+      .map(
+        (task) => `
+          <div class="card hist-item">
+            <div class="hist-row">
+              <span class="task-title">${escapeHtml(task.title)}</span>
+              <span class="task-reward">+${task.reward}</span>
+            </div>
+          </div>`,
+      )
+      .join("");
+  }
+
+  async function showDayPreview(weekday: number): Promise<void> {
+    previewDay = weekday;
+    try {
+      const result = await api.devPreviewDay(weekday);
+      previewTasks = result.tasks;
+    } catch (err) {
+      showToast(errorMessage(err), true);
+      return;
+    }
+    renderAll();
+  }
+
+  async function devSetIsland(islandId: number, unlocked: boolean): Promise<void> {
+    try {
+      await api.devSetIsland(islandId, unlocked);
+      showToast(unlocked ? "Остров открыт" : "Остров закрыт");
+      await refresh();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  async function devSetHero(unlocked: boolean): Promise<void> {
+    try {
+      await api.devSetHero(unlocked);
+      showToast(unlocked ? "Герой открыт (в обход порога заданий)" : "Герой снова закрыт");
+      await refresh();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  async function devFillIsland(): Promise<void> {
+    if (parentIslandId === null) return;
+    try {
+      const result: FillIslandResult = await api.devFillIsland(parentIslandId);
+      let message = `Добавлено предметов: ${result.added}`;
+      if (result.bonus_awarded) {
+        message += ` · начислено +${result.bonus_amount ?? 0} бонусов`;
+        if (result.unlocked_island) {
+          message += ` · открыт остров «${result.unlocked_island}»`;
+        }
+      }
+      showToast(message);
+      await refresh();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
   function renderIslandView(content: HTMLElement): void {
     if (islandView === null) {
       content.innerHTML = `<p class="empty">Загрузка…</p>`;
@@ -1000,13 +1212,30 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
            </div>
          </div>`
       : "";
-    const inventoryPanel = locked
+    const islandCatalog = (islandView.catalog ?? []).filter((item) => item.island_id === island.id);
+    const catalogSection =
+      islandCatalog.length === 0
+        ? ""
+        : `<h2 class="section-title">Предметы острова</h2>
+           <div class="purchased-chips">${islandCatalog
+             .map(
+               (item) => `
+                 <span class="purchased-chip">
+                   ${itemIcon(item.kind, 22)}
+                   <span class="purchased-chip-name">${escapeHtml(item.name)}</span>
+                   <span class="purchased-chip-note">${item.price} монет</span>
+                 </span>`,
+             )
+             .join("")}</div>`;
+    const inventorySection = locked
       ? ""
-      : `<aside class="inventory-panel">
-           <div id="purchased-summary"></div>
-           <h2 class="section-title">В инвентаре</h2>
-           <div class="inventory-list" id="inventory-list"></div>
-         </aside>`;
+      : `<h2 class="section-title">В инвентаре</h2>
+         <div class="inventory-list" id="inventory-list"></div>`;
+    const inventoryPanel = `<aside class="inventory-panel">
+         <div id="purchased-summary"></div>
+         ${catalogSection}
+         ${inventorySection}
+       </aside>`;
 
     content.innerHTML = `
       ${parentIslandSwitcherHtml()}
