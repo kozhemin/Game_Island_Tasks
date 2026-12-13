@@ -453,11 +453,27 @@ button {
 }
 
 .shop-visual {
+  position: relative;
   height: 84px;
   border-radius: 14px;
   display: grid;
   place-items: center;
   background: linear-gradient(160deg, #dfe9f2, #c6d6e4);
+}
+
+/* Бейдж «×N» на карточке магазина: сколько раз ребёнок уже купил этот предмет. */
+.shop-count {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  background: var(--sea-deep);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 999px;
+  border: 2px solid #ffffff;
 }
 
 .shop-visual.kind-flower {

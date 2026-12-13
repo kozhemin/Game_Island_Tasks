@@ -511,13 +511,18 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
   }
 
   function shopCard(item: CatalogItem): string {
+    const ownedCount = items.filter((candidate) => candidate.catalog_id === item.id).length;
+    const ownedBadge =
+      ownedCount > 0
+        ? `<span class="shop-count" aria-label="Уже куплено: ${ownedCount}">×${ownedCount}</span>`
+        : "";
     const button =
       wallet.balance >= item.price
         ? `<button class="btn btn-primary btn-wide" data-buy="${item.id}" type="button">Купить</button>`
         : `<button class="btn btn-wide" type="button" disabled>Не хватает монет</button>`;
     return `
       <div class="card shop-card">
-        <div class="shop-visual kind-${escapeHtml(item.kind)}">${itemIcon(item.kind, 56)}</div>
+        <div class="shop-visual kind-${escapeHtml(item.kind)}">${itemIcon(item.kind, 56)}${ownedBadge}</div>
         <div class="shop-name">${escapeHtml(item.name)}</div>
         <div class="shop-price">${item.price} монет</div>
         ${button}
