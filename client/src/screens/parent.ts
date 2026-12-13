@@ -118,6 +118,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
         api.parentRewardRequests(),
         api.parentSettings(),
       ]);
+    // Пока запрос летел, пользователь мог открыть форму — не перерисовываем её поверх его ввода.
+    if (uiBusy()) return;
     pending = nextPending;
     history = nextHistory;
     operations = nextWallet.operations;
@@ -437,6 +439,30 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       editing = null;
       renderAll();
     });
+
+    // Ввод пользователя сразу пишется в editing: даже если форму перерисуют,
+    // выбранные дни, название и остальные поля не потеряются.
+    content.querySelectorAll<HTMLInputElement>("[data-day]").forEach((input) => {
+      input.addEventListener("change", () => {
+        if (editing === null) return;
+        const day = Number(input.dataset.day);
+        const rest = editing.days.filter((candidate) => candidate !== day);
+        editing.days = input.checked ? [...rest, day].sort((a, b) => a - b) : rest;
+      });
+    });
+    content.querySelector<HTMLInputElement>("#tpl-title")?.addEventListener("input", (event) => {
+      if (editing) editing.title = (event.target as HTMLInputElement).value;
+    });
+    content.querySelector<HTMLInputElement>("#tpl-reward")?.addEventListener("input", (event) => {
+      if (editing) editing.reward = Number((event.target as HTMLInputElement).value);
+    });
+    content.querySelector<HTMLInputElement>("#tpl-sort")?.addEventListener("input", (event) => {
+      if (editing) editing.sort_order = Number((event.target as HTMLInputElement).value) || 0;
+    });
+    content.querySelector<HTMLInputElement>("#tpl-enabled")?.addEventListener("change", (event) => {
+      if (editing) editing.enabled = (event.target as HTMLInputElement).checked;
+    });
+
     content.querySelector<HTMLInputElement>("#tpl-title")?.focus();
   }
 
@@ -977,6 +1003,7 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     const inventoryPanel = locked
       ? ""
       : `<aside class="inventory-panel">
+           <div id="purchased-summary"></div>
            <h2 class="section-title">В инвентаре</h2>
            <div class="inventory-list" id="inventory-list"></div>
          </aside>`;
@@ -1015,6 +1042,9 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
   }
 
   function renderIslandInventory(content: HTMLElement, items: ChildItem[]): void {
+    const summary = content.querySelector("#purchased-summary");
+    if (summary) summary.innerHTML = purchasedSummaryHtml(items);
+
     const list = content.querySelector("#inventory-list");
     if (!list) return;
     const inventory = items.filter((item) => item.slot === null);
@@ -1026,11 +1056,39 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       .map(
         (item) => `
           <div class="inv-card static">
-            ${itemIcon(item.kind, 34)}
+            <span class="inv-icon">${itemIcon(item.kind, 34)}<span class="inv-count">×${item.purchased_count}</span></span>
             <span class="inv-name">${escapeHtml(item.name)}</span>
           </div>`,
       )
       .join("");
+  }
+
+  /** Сводка покупок ребёнка по острову: сколько всего предметов и каких именно. */
+  function purchasedSummaryHtml(items: ChildItem[]): string {
+    if (items.length === 0) return "";
+    const byCatalog = new Map<number, { name: string; kind: string; total: number; placed: number }>();
+    for (const item of items) {
+      const entry = byCatalog.get(item.catalog_id) ?? { name: item.name, kind: item.kind, total: 0, placed: 0 };
+      entry.total += 1;
+      if (item.slot !== null) entry.placed += 1;
+      byCatalog.set(item.catalog_id, entry);
+    }
+    const chips = [...byCatalog.values()]
+      .map(
+        (entry) => `
+          <span class="purchased-chip" title="${escapeHtml(entry.name)}: всего ${entry.total}, на острове ${entry.placed}">
+            ${itemIcon(entry.kind, 22)}
+            <span class="purchased-chip-name">${escapeHtml(entry.name)}</span>
+            <span class="inv-count inline">×${entry.total}</span>
+            ${entry.placed > 0 ? `<span class="purchased-chip-note">на острове ${entry.placed}</span>` : ""}
+          </span>`,
+      )
+      .join("");
+    return `
+      <div class="purchased-summary">
+        <div class="purchased-summary-title">Куплено ребёнком: ${items.length}</div>
+        <div class="purchased-chips">${chips}</div>
+      </div>`;
   }
 
   function parentIslandSwitcherHtml(): string {

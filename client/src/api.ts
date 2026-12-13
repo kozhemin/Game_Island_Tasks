@@ -80,6 +80,8 @@ export interface ChildItem {
   kind: string;
   slot: number | null;
   created_at: string;
+  /** Сколько раз ребёнок купил предмет этого вида. */
+  purchased_count: number;
 }
 
 export interface Island {

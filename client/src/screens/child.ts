@@ -807,7 +807,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
       .map((item) => {
         const selectedClass = selectedItemId === item.id ? " selected" : "";
         return `<button class="inv-card${selectedClass}" data-item="${item.id}" type="button">
-          ${itemIcon(item.kind, 34)}
+          <span class="inv-icon">${itemIcon(item.kind, 34)}<span class="inv-count">×${item.purchased_count}</span></span>
           <span class="inv-name">${escapeHtml(item.name)}</span>
         </button>`;
       })

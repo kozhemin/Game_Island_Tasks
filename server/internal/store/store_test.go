@@ -450,6 +450,72 @@ func TestPurchaseFlow(t *testing.T) {
 	}
 }
 
+func TestPurchasedCount(t *testing.T) {
+	gameStore := newTestStore(t)
+	ctx := context.Background()
+	giveCoins(t, gameStore, 200)
+
+	catalog, err := gameStore.ListCatalog(ctx, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var flowers, stone CatalogItem
+	for _, item := range catalog {
+		switch item.Name {
+		case "Цветы":
+			flowers = item
+		case "Камень":
+			stone = item
+		}
+	}
+
+	first, err := gameStore.Purchase(ctx, flowers.ID, "op-f1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.PurchasedCount != 1 {
+		t.Fatalf("после первой покупки счётчик %d, ожидалось 1", first.PurchasedCount)
+	}
+
+	second, err := gameStore.Purchase(ctx, flowers.ID, "op-f2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.PurchasedCount != 2 {
+		t.Fatalf("после второй покупки счётчик %d, ожидалось 2", second.PurchasedCount)
+	}
+
+	retry, err := gameStore.Purchase(ctx, flowers.ID, "op-f1")
+	if err != nil {
+		t.Fatalf("идемпотентный повтор: %v", err)
+	}
+	if retry.ID != first.ID || retry.PurchasedCount != 2 {
+		t.Fatalf("повтор не должен создавать предмет и увеличивать счётчик: %+v", retry)
+	}
+
+	other, err := gameStore.Purchase(ctx, stone.ID, "op-s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if other.PurchasedCount != 1 {
+		t.Fatalf("счётчик другого предмета %d, ожидалось 1", other.PurchasedCount)
+	}
+
+	items, err := gameStore.ListChildItems(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		expected := 1
+		if item.CatalogID == flowers.ID {
+			expected = 2
+		}
+		if item.PurchasedCount != expected {
+			t.Fatalf("предмет %q: счётчик %d, ожидалось %d", item.Name, item.PurchasedCount, expected)
+		}
+	}
+}
+
 func TestWalletOpsLimitAndCount(t *testing.T) {
 	gameStore := newTestStore(t)
 	ctx := context.Background()

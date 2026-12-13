@@ -24,9 +24,12 @@ type ChildItem struct {
 	Kind      string `json:"kind"`
 	Slot      *int   `json:"slot"`
 	CreatedAt string `json:"created_at"`
+	// Сколько раз ребёнок купил предмет этого вида (все экземпляры одного catalog_id).
+	PurchasedCount int `json:"purchased_count"`
 }
 
-const childItemsQuery = `SELECT ci.id, ci.island_id, ci.catalog_id, c.name, c.price, c.kind, ci.slot, ci.created_at
+const childItemsQuery = `SELECT ci.id, ci.island_id, ci.catalog_id, c.name, c.price, c.kind, ci.slot, ci.created_at,
+	(SELECT COUNT(*) FROM child_items ci2 WHERE ci2.catalog_id = ci.catalog_id)
 	FROM child_items ci JOIN catalog_items c ON c.id = ci.catalog_id`
 
 func (s *Store) ListCatalog(ctx context.Context, islandID int64) ([]CatalogItem, error) {
@@ -208,7 +211,7 @@ func scanChildItem(scan func(...any) error) (ChildItem, error) {
 		item ChildItem
 		slot sql.NullInt64
 	)
-	err := scan(&item.ID, &item.IslandID, &item.CatalogID, &item.Name, &item.Price, &item.Kind, &slot, &item.CreatedAt)
+	err := scan(&item.ID, &item.IslandID, &item.CatalogID, &item.Name, &item.Price, &item.Kind, &slot, &item.CreatedAt, &item.PurchasedCount)
 	if err != nil {
 		return ChildItem{}, err
 	}

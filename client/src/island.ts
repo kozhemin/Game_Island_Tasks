@@ -1013,6 +1013,10 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillStyle(0x66bb6a, 1);
       graphics.fillCircle(-4, -17, 6);
       graphics.fillCircle(6, -9, 5);
+      // Кокосы: как в иконке магазина (icons.ts), чтобы предмет не «терял» их на острове.
+      graphics.fillStyle(0x6d4c41, 1);
+      graphics.fillCircle(-6, -8, 3);
+      graphics.fillCircle(3, -8, 3);
       break;
     }
     case "bench": {
