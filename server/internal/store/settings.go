@@ -9,8 +9,15 @@ import (
 
 const (
 	settingIslandBonus = "island_bonus_amount"
+	settingSkin        = "skin"
 	maxIslandBonus     = 1_000_000
+
+	// SkinClassic — оформление по умолчанию (тропики); SkinNewYear — зимняя тема с гирляндой и снегом.
+	SkinClassic = "classic"
+	SkinNewYear = "newyear"
 )
+
+var validSkins = map[string]bool{SkinClassic: true, SkinNewYear: true}
 
 type queryEx interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
@@ -64,4 +71,25 @@ func islandBonusAmountTx(ctx context.Context, tx queryEx) (int, error) {
 		return islandCompletionBonus, nil
 	}
 	return amount, nil
+}
+
+// Skin возвращает текущее оформление приложения. Если настройка отсутствует или некорректна,
+// используется классическое оформление.
+func (s *Store) Skin(ctx context.Context) (string, error) {
+	value, err := s.GetSetting(ctx, settingSkin)
+	if err != nil {
+		return SkinClassic, nil
+	}
+	if !validSkins[value] {
+		return SkinClassic, nil
+	}
+	return value, nil
+}
+
+// SetSkin проверяет и сохраняет оформление приложения.
+func (s *Store) SetSkin(ctx context.Context, skin string) error {
+	if !validSkins[skin] {
+		return fmt.Errorf("%w: неизвестное оформление %q", ErrInvalidInput, skin)
+	}
+	return s.SetSetting(ctx, settingSkin, skin)
 }

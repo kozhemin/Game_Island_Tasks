@@ -14,6 +14,17 @@ import (
 
 const maxImportSize = 64 << 20
 
+// GET /api/settings — публичная настройка оформления приложения: нужна даже на экране входа,
+// до авторизации (отдаёт только имя скина, ничего чувствительного).
+func (s *Server) handleGetSkin(w http.ResponseWriter, r *http.Request) {
+	skin, err := s.store.Skin(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"skin": skin})
+}
+
 // GET /api/parent/settings — настройки семьи.
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	amount, err := s.store.IslandBonusAmount(r.Context())
@@ -21,20 +32,40 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"island_bonus_amount": amount})
+	skin, err := s.store.Skin(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"island_bonus_amount": amount, "skin": skin})
 }
 
-// PUT /api/parent/settings — сохранить настройку количества бонусов за прохождение острова.
+// PUT /api/parent/settings — настройки семьи: количество бонусов за прохождение острова
+// и оформление приложения. Поля необязательны — сохраняется только переданное.
 func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		IslandBonusAmount int `json:"island_bonus_amount"`
+		IslandBonusAmount int    `json:"island_bonus_amount"`
+		Skin              string `json:"skin"`
 	}
 	if !decodeJSON(w, r, &request) {
 		return
 	}
-	if err := s.store.SetIslandBonusAmount(r.Context(), request.IslandBonusAmount); err != nil {
-		writeStoreError(w, err)
+	if request.IslandBonusAmount == 0 && request.Skin == "" {
+		writeError(w, http.StatusBadRequest, "Не передано ни одной настройки")
 		return
+	}
+	// Скин проверяем первым: при невалидном значении ничего не сохраняем.
+	if request.Skin != "" {
+		if err := s.store.SetSkin(r.Context(), request.Skin); err != nil {
+			writeStoreError(w, err)
+			return
+		}
+	}
+	if request.IslandBonusAmount != 0 {
+		if err := s.store.SetIslandBonusAmount(r.Context(), request.IslandBonusAmount); err != nil {
+			writeStoreError(w, err)
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

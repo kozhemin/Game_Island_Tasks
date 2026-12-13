@@ -1,4 +1,5 @@
 import { api, ApiError, type Role } from "../api";
+import { garlandSvg, getSkin } from "../skin";
 
 // Анимированная заставка экрана входа: небо, солнце, облака, три слоя волн
 // (параллакс), лодка, остров с пальмой. Всё на CSS-анимациях transform/opacity,
@@ -130,12 +131,132 @@ const LOGIN_BG = `
     </svg>
   </div>`;
 
+// Зимняя заставка для новогоднего скина: ночное небо, луна, звёзды, снежные сугробы,
+// ёлка с мигающей гирляндой и звездой, снеговик и подарки. Снег сверху добавляет
+// общий слой (skin.ts), здесь он не дублируется.
+const LOGIN_BG_WINTER = `
+  <div class="login-bg" aria-hidden="true">
+    <svg viewBox="0 0 1440 810" preserveAspectRatio="xMidYMid slice" focusable="false">
+      <defs>
+        <linearGradient id="lbg-wsky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#14263f"/>
+          <stop offset="0.55" stop-color="#23405f"/>
+          <stop offset="1" stop-color="#3c6488"/>
+        </linearGradient>
+        <radialGradient id="lbg-moon-glow" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0" stop-color="#fdf6d8" stop-opacity="0.5"/>
+          <stop offset="1" stop-color="#fdf6d8" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+
+      <rect width="1440" height="810" fill="url(#lbg-wsky)"/>
+
+      <!-- Луна: пульсирующее сияние и кратеры. Сдвинута ближе к центру, чтобы попадать в кадр в обеих ориентациях. -->
+      <g transform="translate(990,120)">
+        <circle class="lbg-glow" r="110" fill="url(#lbg-moon-glow)"/>
+        <circle r="46" fill="#fdf6d8"/>
+        <circle cx="-12" cy="-8" r="9" fill="#efe4bd" opacity="0.7"/>
+        <circle cx="10" cy="12" r="6" fill="#efe4bd" opacity="0.6"/>
+        <circle cx="14" cy="-14" r="4.5" fill="#efe4bd" opacity="0.6"/>
+      </g>
+
+      <!-- Звёзды -->
+      <circle class="lbg-spark" style="--lbg-delay:0s" cx="160" cy="96" r="3" fill="#ffffff"/>
+      <circle class="lbg-spark" style="--lbg-delay:-0.8s" cx="420" cy="60" r="2.5" fill="#fff3c4"/>
+      <circle class="lbg-spark" style="--lbg-delay:-1.6s" cx="640" cy="130" r="3" fill="#ffffff"/>
+      <circle class="lbg-spark" style="--lbg-delay:-2.4s" cx="880" cy="70" r="2.5" fill="#ffffff"/>
+      <circle class="lbg-spark" style="--lbg-delay:-1.1s" cx="1020" cy="180" r="2" fill="#fff3c4"/>
+      <circle class="lbg-spark" style="--lbg-delay:-2.9s" cx="1320" cy="260" r="3" fill="#ffffff"/>
+      <circle class="lbg-spark" style="--lbg-delay:-0.4s" cx="80" cy="260" r="2.5" fill="#ffffff"/>
+      <circle class="lbg-spark" style="--lbg-delay:-1.9s" cx="540" cy="230" r="2" fill="#ffffff"/>
+
+      <!-- Дальние снежные хребты -->
+      <path d="M0 560 Q180 520 360 552 T720 546 T1080 556 T1440 540 L1440 810 L0 810 Z" fill="#dce8f4"/>
+      <path d="M0 636 Q240 598 480 630 T960 626 T1440 634 L1440 810 L0 810 Z" fill="#eef5fc"/>
+
+      <!-- Заснеженный холм с новогодней елкой -->
+      <g>
+        <ellipse cx="1010" cy="702" rx="215" ry="30" fill="#ffffff"/>
+        <rect x="994" y="636" width="18" height="52" rx="4" fill="#6d4c41"/>
+        <path d="M1003 462 L947 534 L1059 534 Z" fill="#43a047"/>
+        <path d="M1003 512 L934 592 L1072 592 Z" fill="#388e3c"/>
+        <path d="M1003 566 L918 654 L1088 654 Z" fill="#2e7d32"/>
+        <!-- Снежные шапки на ветвях -->
+        <path d="M947 534 Q975 526 1003 532 Q1031 526 1059 534 L1050 542 Q1003 534 956 542 Z" fill="#ffffff" opacity="0.9"/>
+        <path d="M934 592 Q968 582 1003 588 Q1038 582 1072 592 L1062 600 Q1003 590 944 600 Z" fill="#ffffff" opacity="0.9"/>
+        <!-- Звезда на макушке -->
+        <path d="M1003 424 L1009 438 L1024 439 L1013 449 L1016 464 L1003 456 L990 464 L993 449 L982 439 L997 438 Z"
+              fill="#ffd740" stroke="#ffb300" stroke-width="2" stroke-linejoin="round"/>
+        <!-- Гирлянда на ёлке: мигающие лампочки -->
+        <circle class="ny-bulb" style="--ny-delay:0s;color:#ff5252" cx="985" cy="522" r="5.5" fill="currentColor"/>
+        <circle class="ny-bulb" style="--ny-delay:-0.3s;color:#ffd740" cx="1020" cy="526" r="5.5" fill="currentColor"/>
+        <circle class="ny-bulb" style="--ny-delay:-0.6s;color:#40c4ff" cx="960" cy="578" r="5.5" fill="currentColor"/>
+        <circle class="ny-bulb" style="--ny-delay:-0.9s;color:#69f0ae" cx="1002" cy="570" r="5.5" fill="currentColor"/>
+        <circle class="ny-bulb" style="--ny-delay:-1.2s;color:#ff5252" cx="1044" cy="580" r="5.5" fill="currentColor"/>
+        <circle class="ny-bulb" style="--ny-delay:-1.5s;color:#ffd740" cx="940" cy="640" r="5.5" fill="currentColor"/>
+        <circle class="ny-bulb" style="--ny-delay:-0.15s;color:#40c4ff" cx="982" cy="624" r="5.5" fill="currentColor"/>
+        <circle class="ny-bulb" style="--ny-delay:-0.45s;color:#69f0ae" cx="1026" cy="638" r="5.5" fill="currentColor"/>
+        <circle class="ny-bulb" style="--ny-delay:-0.75s;color:#ffd740" cx="1064" cy="646" r="5.5" fill="currentColor"/>
+      </g>
+
+      <!-- Снеговик -->
+      <g>
+        <circle cx="800" cy="694" r="30" fill="#ffffff"/>
+        <circle cx="800" cy="650" r="22" fill="#ffffff"/>
+        <circle cx="800" cy="612" r="16" fill="#ffffff"/>
+        <circle cx="794" cy="608" r="2" fill="#263238"/>
+        <circle cx="806" cy="608" r="2" fill="#263238"/>
+        <path d="M799 613 L784 617 L799 619 Z" fill="#ff7043"/>
+        <circle cx="800" cy="644" r="2.5" fill="#263238"/>
+        <circle cx="800" cy="656" r="2.5" fill="#263238"/>
+        <path d="M780 646 L756 630 M763 634 L756 641" stroke="#6d4c41" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+        <path d="M820 646 L844 630 M837 634 L844 641" stroke="#6d4c41" stroke-width="3.5" stroke-linecap="round" fill="none"/>
+        <path d="M786 624 Q800 632 814 624 L814 631 Q800 639 786 631 Z" fill="#e53935"/>
+      </g>
+
+      <!-- Подарки под ёлкой -->
+      <g>
+        <rect x="1064" y="668" width="46" height="36" rx="4" fill="#e53935"/>
+        <rect x="1083" y="668" width="8" height="36" fill="#ffd740"/>
+        <rect x="1116" y="676" width="38" height="28" rx="4" fill="#43a047"/>
+        <rect x="1131" y="676" width="7" height="28" fill="#ffffff"/>
+        <rect x="1032" y="680" width="30" height="24" rx="4" fill="#7e57c2"/>
+        <rect x="1044" y="680" width="6" height="24" fill="#ffd740"/>
+      </g>
+
+      <!-- Передний снежный сугроб -->
+      <path d="M0 760 Q240 726 480 752 T960 748 T1440 756 L1440 810 L0 810 Z" fill="#ffffff"/>
+    </svg>
+  </div>`;
+
+// Шапка Санты на логотипе — только в новогоднем скине.
+const LOGIN_HAT_SVG = `
+  <svg class="login-hat" viewBox="0 0 64 48" aria-hidden="true" focusable="false">
+    <path d="M12 31 Q16 8 36 9 Q50 10 51 22 L49 31 Z" fill="#e53935"/>
+    <path d="M47 15 Q60 11 59 23" stroke="#e53935" stroke-width="9" fill="none" stroke-linecap="round"/>
+    <circle cx="58" cy="27" r="6.5" fill="#ffffff"/>
+    <rect x="8" y="28" width="43" height="12" rx="6" fill="#ffffff"/>
+  </svg>`;
+
+// Мигающая гирлянда по верхнему краю экрана входа (генератор — в skin.ts).
+function garlandHtml(): string {
+  return `
+  <div class="ny-garland" aria-hidden="true">
+    ${garlandSvg(360, 4, 18, 72, 6, 9)}
+  </div>`;
+}
+
 export function mountLogin(root: HTMLElement, onLoggedIn: (role: Role) => void): void {
+  const isWinter = getSkin() === "newyear";
   root.innerHTML = `
     <div class="screen login-screen">
-      ${LOGIN_BG}
+      ${isWinter ? LOGIN_BG_WINTER : LOGIN_BG}
+      ${isWinter ? garlandHtml() : ""}
       <div class="card login-card">
-        <img class="login-logo" src="/icon.svg" alt="" width="92" height="92" />
+        <div class="login-logo-wrap">
+          <img class="login-logo" src="/icon.svg" alt="" width="92" height="92" />
+          ${isWinter ? LOGIN_HAT_SVG : ""}
+        </div>
         <h1 class="login-title">Остров дел</h1>
         <p class="login-subtitle">Войди в свой аккаунт</p>
         <form id="login-form">

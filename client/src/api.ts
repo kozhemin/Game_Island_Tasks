@@ -1,5 +1,8 @@
 export type Role = "parent" | "child";
 
+/** Оформление (скин) всего приложения: классическое или новогоднее. */
+export type SkinId = "classic" | "newyear";
+
 export interface DailyTask {
   id: number;
   template_id: number;
@@ -48,6 +51,7 @@ export interface Wallet {
 
 export interface FamilySettings {
   island_bonus_amount: number;
+  skin: SkinId;
 }
 
 export interface HeroStatus {
@@ -359,6 +363,9 @@ export const api = {
 
   parentSettings: () => request<FamilySettings>("/api/parent/settings"),
 
+  /** Публичная настройка оформления: доступна и до входа — для экрана логина. */
+  skin: () => request<{ skin: SkinId }>("/api/settings"),
+
   hero: () => request<HeroStatus>("/api/hero"),
 
   saveHero: (name: string, appearance: string) =>
@@ -367,8 +374,8 @@ export const api = {
   setHeroIsland: (islandId: number) =>
     request<unknown>("/api/hero/island", { method: "POST", body: JSON.stringify({ island_id: islandId }) }),
 
-  updateSettings: (settings: FamilySettings) =>
-    request<unknown>("/api/parent/settings", { method: "PUT", body: JSON.stringify(settings) }),
+  updateSettings: (patch: Partial<FamilySettings>) =>
+    request<unknown>("/api/parent/settings", { method: "PUT", body: JSON.stringify(patch) }),
 
   importBackup: (file: File) => {
     const form = new FormData();

@@ -15,7 +15,8 @@ import {
 import { HERO_VARIANTS, heroPreviewSvg, heroVariant } from "../hero";
 import { itemIcon, calendarIcon } from "../icons";
 import { createIsland, type IslandHandle } from "../island";
-import { confirmDialog, escapeHtml, formatDate, showInfoDialog, showToast } from "../ui";
+import { garlandSvg, getSkin } from "../skin";
+import { confirmDialog, escapeHtml, formatDate, overlayRoot, showInfoDialog, showToast } from "../ui";
 
 type ChildTab = "tasks" | "shop" | "items" | "dream";
 
@@ -52,7 +53,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
   let islandHandle: IslandHandle | null = null;
   let currentIslandId: number | null = null;
   let hero: HeroStatus | null = null;
-  let heroFormOpen = false;
+  let heroModalOpen = false;
   let heroNameDraft = "";
   let heroAppearanceDraft: string | null = null;
   let voyaging = false;
@@ -78,6 +79,11 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
         </nav>
         <button class="btn btn-ghost btn-small" id="logout" type="button">Выход</button>
       </header>
+      ${
+        getSkin() === "newyear"
+          ? `<div class="ny-garland-child" aria-hidden="true">${garlandSvg(240, 6, 8, 40, 4.5, 6.5)}</div>`
+          : ""
+      }
       <main class="content" id="tab-content"><p class="empty">Загрузка…</p></main>
     </div>`;
 
@@ -240,29 +246,50 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     });
   }
 
+  // Активная заявка ребёнка по награде (ожидает согласования или согласована).
+  function activeRequestFor(reward: Reward): RewardRequest | undefined {
+    return requests.find(
+      (request) => request.reward_id === reward.id && isActiveStatus(request.status),
+    );
+  }
+
+  // Бонусы, «накопленные» на награду: доступные плюс резерв по активной заявке.
+  // Пока заявка не выдана, её бонусы уже «оплачены» под эту мечту — прогресс не уменьшается.
+  // Резерв берётся из снимка цены заявки (price_bonus), а не из общего bonus_reserved:
+  // у ребёнка может быть несколько активных заявок одновременно.
+  function savedBonusFor(reward: Reward): number {
+    const active = activeRequestFor(reward);
+    if (!active) return wallet.bonus;
+    return Math.min(reward.price_bonus, wallet.bonus + active.price_bonus);
+  }
+
   function dreamProgressPercent(reward: Reward): number {
     if (reward.price_bonus <= 0) return 100;
-    const percent = Math.round((wallet.bonus * 100) / reward.price_bonus);
+    const percent = Math.round((savedBonusFor(reward) * 100) / reward.price_bonus);
     return Math.min(100, Math.max(0, percent));
   }
 
   function dreamRemaining(reward: Reward): number {
-    return Math.max(0, reward.price_bonus - wallet.bonus);
+    return Math.max(0, reward.price_bonus - savedBonusFor(reward));
   }
 
   function dreamMiniHtml(reward: Reward): string {
     const disabledNote = reward.enabled
       ? ""
       : `<div class="dream-disabled-note">Награда отключена — выбери другую во вкладке «Мечта»</div>`;
-    const activeRequest = requests.find(
-      (request) => request.reward_id === reward.id && isActiveStatus(request.status),
-    );
-    const statusNote = activeRequest
-      ? `<div class="dream-status-note">${escapeHtml(requestStatusText(activeRequest))}</div>`
+    const active = activeRequestFor(reward);
+    const statusNote = active
+      ? `<div class="dream-status-note">${escapeHtml(requestStatusText(active))}</div>`
       : "";
     const remaining = dreamRemaining(reward);
-    const progressText =
-      remaining > 0 ? `Осталось накопить ${remaining}` : "Хватает! Можно запросить награду";
+    const progressText = active
+      ? "Бонусы зарезервированы — накопления на месте"
+      : remaining > 0
+        ? `Осталось накопить ${remaining}`
+        : "Хватает! Можно запросить награду";
+    const footDetail = active
+      ? `в резерве ${active.price_bonus} из ${reward.price_bonus}`
+      : `доступно ${wallet.bonus}`;
     return `
       <button class="card dream-mini" data-goto-dream type="button">
         <div class="dream-mini-head">
@@ -271,7 +298,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
           <span class="dream-mini-price">${reward.price_bonus} бонусов</span>
         </div>
         <div class="progress-track"><div class="progress-fill" style="width:${dreamProgressPercent(reward)}%"></div></div>
-        <div class="dream-mini-foot">${escapeHtml(progressText)} · доступно ${wallet.bonus}</div>
+        <div class="dream-mini-foot">${escapeHtml(progressText)} · ${footDetail}</div>
         ${disabledNote}${statusNote}
       </button>`;
   }
@@ -339,18 +366,21 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     const disabledBanner = disabled
       ? `<div class="dream-disabled-banner">Родитель отключил эту награду. Выбери другую мечту из списка ниже.</div>`
       : "";
-    const activeRequest = requests.find(
-      (request) => request.reward_id === reward.id && isActiveStatus(request.status),
-    );
-    const requestNote = activeRequest
-      ? `<div class="dream-status-note">${escapeHtml(requestStatusText(activeRequest))} — бонусы зарезервированы, не переживай, накопления на месте.</div>`
+    const active = activeRequestFor(reward);
+    const requestNote = active
+      ? `<div class="dream-status-note">${escapeHtml(requestStatusText(active))} — бонусы зарезервированы, не переживай, накопления на месте.</div>`
       : "";
     const remaining = dreamRemaining(reward);
     const progressText = disabled
       ? "Награда недоступна"
-      : remaining > 0
-        ? `Осталось накопить ${remaining} бонусов`
-        : "Бонусов хватит! Можно запросить награду";
+      : active
+        ? "Бонусы зарезервированы — накопления на месте"
+        : remaining > 0
+          ? `Осталось накопить ${remaining} бонусов`
+          : "Бонусов хватит! Можно запросить награду";
+    const footDetail = active
+      ? `в резерве ${active.price_bonus} из ${reward.price_bonus}`
+      : `доступно ${wallet.bonus} из ${reward.price_bonus}`;
     return `
       <div class="card dream-card${disabled ? " dream-card-disabled" : ""}">
         <div class="dream-head">
@@ -362,16 +392,14 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
           <span class="dream-price"><span class="gem"></span>${reward.price_bonus}</span>
         </div>
         <div class="progress-track big"><div class="progress-fill" style="width:${dreamProgressPercent(reward)}%"></div></div>
-        <div class="dream-foot">${escapeHtml(progressText)} · доступно ${wallet.bonus} из ${reward.price_bonus}</div>
+        <div class="dream-foot">${escapeHtml(progressText)} · ${footDetail}</div>
         ${disabledBanner}${requestNote}
       </div>`;
   }
 
   function rewardCatalogCard(reward: Reward): string {
     const isDream = dreamReward?.id === reward.id;
-    const hasActive = requests.some(
-      (request) => request.reward_id === reward.id && isActiveStatus(request.status),
-    );
+    const hasActive = activeRequestFor(reward) !== undefined;
     const affordable = wallet.bonus >= reward.price_bonus;
     let action: string;
     if (hasActive) {
@@ -550,13 +578,29 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
   }
 
   function islandSwitcherHtml(): string {
-    if (islands.length < 2) return "";
-    return `<div class="island-switcher">${islands
-      .map(
-        (island) =>
-          `<button class="island-chip${island.id === currentIslandId ? " active" : ""}" data-island="${island.id}" type="button">${escapeHtml(island.name)}</button>`,
-      )
-      .join("")}</div>`;
+    const chips =
+      islands.length >= 2
+        ? islands
+            .map(
+              (island) =>
+                `<button class="island-chip${island.id === currentIslandId ? " active" : ""}" data-island="${island.id}" type="button">${escapeHtml(island.name)}</button>`,
+            )
+            .join("")
+        : "";
+    // Аватар героя стоит в одном ряду с меню островов; по тапу — модалка имени и внешности.
+    const avatar = heroAvatarHtml();
+    if (!chips && !avatar) return "";
+    return `<div class="island-switcher">${chips}${avatar}</div>`;
+  }
+
+  function heroAvatarHtml(): string {
+    if (!hero?.unlocked) return "";
+    const hasProfile = hero.has_profile;
+    const preview = hasProfile ? hero.appearance : HERO_VARIANTS[0].key;
+    const label = hasProfile ? `Герой ${hero.name}: имя и внешность` : "Создать героя";
+    return `<button class="hero-avatar-btn${hasProfile ? "" : " empty"}" id="hero-avatar" type="button" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${heroPreviewSvg(preview, 34)}${
+      hasProfile ? "" : '<span class="hero-avatar-plus" aria-hidden="true">+</span>'
+    }</button>`;
   }
 
   function bindIslandSwitcher(content: HTMLElement): void {
@@ -615,7 +659,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     void switchIsland(next.id);
   }
 
-  // ===== Герой: карточка, настройка имени и внешности =====
+  // ===== Герой: аватар в ряду с меню островов, модалка имени и внешности =====
 
   function heroSectionHtml(): string {
     if (!hero) return "";
@@ -623,16 +667,35 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
       const left = Math.max(0, hero.required_confirmations - hero.confirmed_count);
       return `<div class="hero-teaser">Герой появится после ${hero.required_confirmations} выполненных заданий — осталось ${left}.</div>`;
     }
-    if (heroFormOpen || !hero.has_profile) return heroFormHtml();
-    return `
-      <div class="card hero-strip">
-        <span class="hero-strip-avatar">${heroPreviewSvg(hero.appearance, 36)}</span>
-        <span class="hero-strip-name">${escapeHtml(hero.name)}</span>
-        <button class="btn btn-ghost btn-small" id="hero-edit" type="button">Имя и внешность</button>
-      </div>`;
+    if (!hero.has_profile) {
+      // Одна строка, пока герой не создан: аватар сам по себе легко теряется.
+      return `<div class="hero-teaser">Герой готов! Нажми на его аватар в ряду с островами, чтобы дать имя и выбрать внешность.</div>`;
+    }
+    // Герой открыт: аватар с кнопкой редактирования живёт в ряду меню островов.
+    return "";
   }
 
-  function heroFormHtml(): string {
+  function openHeroModal(): void {
+    if (heroModalOpen) return;
+    heroNameDraft = hero?.name ?? "";
+    heroAppearanceDraft = hero?.appearance ?? null;
+    const backdrop = document.createElement("div");
+    backdrop.className = "modal-backdrop";
+    backdrop.id = "hero-modal-backdrop";
+    backdrop.innerHTML = heroModalHtml();
+    overlayRoot().appendChild(backdrop);
+    heroModalOpen = true;
+    bindHeroModal(backdrop);
+  }
+
+  function closeHeroModal(): void {
+    overlayRoot().querySelector("#hero-modal-backdrop")?.remove();
+    heroModalOpen = false;
+    heroNameDraft = "";
+    heroAppearanceDraft = null;
+  }
+
+  function heroModalHtml(): string {
     const isEditing = hero?.has_profile === true;
     const selected = heroAppearanceDraft || hero?.appearance || HERO_VARIANTS[0].key;
     const selectedVariant = heroVariant(selected);
@@ -645,7 +708,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     ).join("");
     const title = isEditing ? "Герой: имя и внешность" : "У тебя есть герой! Как его зовут?";
     return `
-      <div class="card hero-form">
+      <div class="modal modal-hero">
         <div class="hero-form-title">${escapeHtml(title)}</div>
         <div class="hero-pick-stage">
           <span class="hero-stage-preview" id="hero-stage-preview">${heroPreviewSvg(selectedVariant.key, 96)}</span>
@@ -669,41 +732,30 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
       </div>`;
   }
 
-  function bindHeroSection(content: HTMLElement): void {
-    content.querySelector("#hero-edit")?.addEventListener("click", () => {
-      heroFormOpen = true;
-      heroNameDraft = hero?.name ?? "";
-      heroAppearanceDraft = hero?.appearance ?? null;
-      renderAll();
-    });
-    content.querySelector("#hero-cancel")?.addEventListener("click", () => {
-      heroFormOpen = false;
-      heroNameDraft = "";
-      heroAppearanceDraft = null;
-      renderAll();
-    });
-    content.querySelectorAll<HTMLButtonElement>("[data-hero-variant]").forEach((btn) => {
+  function bindHeroModal(backdrop: HTMLElement): void {
+    backdrop.querySelector("#hero-cancel")?.addEventListener("click", () => closeHeroModal());
+    backdrop.querySelectorAll<HTMLButtonElement>("[data-hero-variant]").forEach((btn) => {
       btn.addEventListener("click", () => {
         heroAppearanceDraft = btn.dataset.heroVariant ?? null;
         const key = heroAppearanceDraft ?? HERO_VARIANTS[0].key;
-        content.querySelectorAll<HTMLElement>(".hero-variant").forEach((other) => {
+        backdrop.querySelectorAll<HTMLElement>(".hero-variant").forEach((other) => {
           other.classList.toggle("selected", other === btn);
         });
-        const preview = content.querySelector<HTMLElement>("#hero-stage-preview");
+        const preview = backdrop.querySelector<HTMLElement>("#hero-stage-preview");
         if (preview) {
           preview.innerHTML = heroPreviewSvg(key, 96);
           preview.classList.remove("pop");
           void preview.offsetWidth;
           preview.classList.add("pop");
         }
-        const label = content.querySelector("#hero-stage-label");
+        const label = backdrop.querySelector("#hero-stage-label");
         if (label) label.textContent = heroVariant(key).label;
       });
     });
-    content.querySelector<HTMLInputElement>("#hero-name")?.addEventListener("input", (event) => {
+    backdrop.querySelector<HTMLInputElement>("#hero-name")?.addEventListener("input", (event) => {
       heroNameDraft = (event.target as HTMLInputElement).value;
     });
-    content.querySelector("#hero-save")?.addEventListener("click", () => void saveHeroProfile());
+    backdrop.querySelector("#hero-save")?.addEventListener("click", () => void saveHeroProfile());
   }
 
   async function saveHeroProfile(): Promise<void> {
@@ -715,9 +767,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     }
     try {
       hero = await api.saveHero(name, appearance);
-      heroFormOpen = false;
-      heroNameDraft = "";
-      heroAppearanceDraft = null;
+      closeHeroModal();
       showToast(`Герой с нами: ${hero.name}!`);
       destroyIsland();
       await refresh();
@@ -729,8 +779,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
   function heroStateKey(): string {
     if (!hero) return "none";
     if (!hero.unlocked) return "teaser";
-    if (heroFormOpen || !hero.has_profile) return "form";
-    return `strip:${hero.name}:${hero.appearance}`;
+    return `hero:${hero.name}:${hero.appearance}`;
   }
 
   function renderItems(content: HTMLElement): void {
@@ -771,7 +820,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     });
     content.querySelector("#btn-stash")!.addEventListener("click", () => void stashSelected());
     bindIslandSwitcher(content);
-    bindHeroSection(content);
+    content.querySelector("#hero-avatar")?.addEventListener("click", () => openHeroModal());
     renderInventory(content);
 
     const fadeIn = pendingFadeIn;
@@ -925,5 +974,12 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     renderedHeroKey = "";
   }
 
-  return { refresh, destroy: destroyIsland };
+  return {
+    refresh,
+    destroy: () => {
+      // Модалка живёт в overlay-root и переживает перерисовки — убираем её при разрушении экрана.
+      closeHeroModal();
+      destroyIsland();
+    },
+  };
 }

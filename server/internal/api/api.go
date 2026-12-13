@@ -73,6 +73,9 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/parent/reward-requests/{id}/fulfill", s.requireRole(auth.RoleParent, s.handleFulfillRewardRequest))
 	mux.HandleFunc("POST /api/parent/reward-requests/{id}/cancel", s.requireRole(auth.RoleParent, s.handleCancelRewardRequest))
 
+	// Публичный: экран входа показывает оформление до авторизации.
+	mux.HandleFunc("GET /api/settings", s.handleGetSkin)
+
 	mux.HandleFunc("GET /api/parent/settings", s.requireRole(auth.RoleParent, s.handleGetSettings))
 	mux.HandleFunc("PUT /api/parent/settings", s.requireRole(auth.RoleParent, s.handlePutSettings))
 	mux.HandleFunc("GET /api/parent/backup/export", s.requireRole(auth.RoleParent, s.handleExportBackup))

@@ -1616,9 +1616,18 @@ function drawHeroBody(graphics: Phaser.GameObjects.Graphics, variant: HeroVarian
   graphics.fillCircle(0, -24, 10);
   graphics.fillStyle(variant.hair, 1);
   graphics.fillEllipse(0, -29, 20, 12);
-  graphics.fillStyle(variant.accent, 1);
-  graphics.fillEllipse(0, -32, 21, 11);
-  graphics.fillRect(-10.5, -30, 21, 3);
+  if (variant.hat === "santa") {
+    // Шапка Санты: красный колпак, белый мех и помпон (вместо обычной кепки).
+    graphics.fillStyle(0xe53935, 1);
+    graphics.fillTriangle(-9.5, -30, 9.5, -30, 2, -45);
+    graphics.fillStyle(0xffffff, 1);
+    graphics.fillRect(-10.5, -32.5, 21, 4);
+    graphics.fillCircle(3.5, -44, 3.5);
+  } else {
+    graphics.fillStyle(variant.accent, 1);
+    graphics.fillEllipse(0, -32, 21, 11);
+    graphics.fillRect(-10.5, -30, 21, 3);
+  }
   graphics.fillStyle(0x33261a, 1);
   graphics.fillCircle(-3.5, -24, 1.4);
   graphics.fillCircle(3.5, -24, 1.4);

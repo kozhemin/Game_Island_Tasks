@@ -61,6 +61,25 @@ func postJSON(t *testing.T, client *http.Client, url string, body any) *http.Res
 	return response
 }
 
+func putJSON(t *testing.T, client *http.Client, url string, body any) *http.Response {
+	t.Helper()
+	data, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequest(http.MethodPut, url, bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	response, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { response.Body.Close() })
+	return response
+}
+
 func getJSON(t *testing.T, client *http.Client, url string) *http.Response {
 	t.Helper()
 	response, err := client.Get(url)
@@ -378,5 +397,65 @@ func TestFullLoopOverHTTP(t *testing.T) {
 	wallet = decodeBody[walletJSON](t, response)
 	if wallet.Balance != 12 {
 		t.Fatalf("баланс %d, ожидалось 12", wallet.Balance)
+	}
+}
+
+func TestSkinSettings(t *testing.T) {
+	testServer := newTestServer(t)
+	anonymous := &http.Client{}
+	child := login(t, testServer, "child", "c1")
+	parent := login(t, testServer, "parent", "p1")
+
+	// Публичный эндпоинт: скин виден даже без входа — для экрана логина.
+	response := getJSON(t, anonymous, testServer.URL+"/api/settings")
+	requireStatus(t, response, http.StatusOK)
+	payload := decodeBody[map[string]string](t, response)
+	if payload["skin"] != store.SkinClassic {
+		t.Fatalf("дефолтный скин %q, ожидался %q", payload["skin"], store.SkinClassic)
+	}
+
+	// Ребёнок не меняет оформление.
+	response = putJSON(t, child, testServer.URL+"/api/parent/settings", map[string]any{"skin": store.SkinNewYear})
+	requireStatus(t, response, http.StatusForbidden)
+
+	// Родитель включает новогодний скин; бонус за остров при этом не меняется.
+	response = putJSON(t, parent, testServer.URL+"/api/parent/settings", map[string]any{"skin": store.SkinNewYear})
+	requireStatus(t, response, http.StatusOK)
+
+	response = getJSON(t, anonymous, testServer.URL+"/api/settings")
+	requireStatus(t, response, http.StatusOK)
+	payload = decodeBody[map[string]string](t, response)
+	if payload["skin"] != store.SkinNewYear {
+		t.Fatalf("скин %q, ожидался %q", payload["skin"], store.SkinNewYear)
+	}
+
+	response = getJSON(t, parent, testServer.URL+"/api/parent/settings")
+	requireStatus(t, response, http.StatusOK)
+	full := decodeBody[struct {
+		IslandBonusAmount int    `json:"island_bonus_amount"`
+		Skin              string `json:"skin"`
+	}](t, response)
+	if full.Skin != store.SkinNewYear || full.IslandBonusAmount != 500 {
+		t.Fatalf("настройки: skin=%q, bonus=%d", full.Skin, full.IslandBonusAmount)
+	}
+
+	// Неизвестное оформление отклоняется.
+	response = putJSON(t, parent, testServer.URL+"/api/parent/settings", map[string]any{"skin": "spooky"})
+	requireStatus(t, response, http.StatusBadRequest)
+
+	// Запрос без настроек отклоняется.
+	response = putJSON(t, parent, testServer.URL+"/api/parent/settings", map[string]any{})
+	requireStatus(t, response, http.StatusBadRequest)
+
+	// Сохранение бонуса не сбрасывает скин.
+	response = putJSON(t, parent, testServer.URL+"/api/parent/settings", map[string]any{"island_bonus_amount": 300})
+	requireStatus(t, response, http.StatusOK)
+	response = getJSON(t, parent, testServer.URL+"/api/parent/settings")
+	full = decodeBody[struct {
+		IslandBonusAmount int    `json:"island_bonus_amount"`
+		Skin              string `json:"skin"`
+	}](t, response)
+	if full.IslandBonusAmount != 300 || full.Skin != store.SkinNewYear {
+		t.Fatalf("настройки: skin=%q, bonus=%d", full.Skin, full.IslandBonusAmount)
 	}
 }

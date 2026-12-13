@@ -1,5 +1,6 @@
 import "./styles.css";
 import { api, ApiError, type Role } from "./api";
+import { initSkin } from "./skin";
 import { setConnectionBanner } from "./ui";
 import { mountLogin } from "./screens/login";
 import { mountChild } from "./screens/child";
@@ -77,6 +78,8 @@ function showLogin(): void {
 }
 
 async function boot(): Promise<void> {
+  // Сначала скин: экран входа и все экраны должны открыться уже в теме семьи.
+  await initSkin();
   try {
     const me = await api.me();
     await enterRole(me.role);

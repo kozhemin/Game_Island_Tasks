@@ -989,10 +989,28 @@ textarea.input {
 
 .login-logo {
   display: block;
-  margin: 0 auto 12px;
   border-radius: 22px;
   box-shadow: 0 8px 20px rgba(34, 58, 84, 0.18);
+}
+
+/* Обёртка логотипа: анимация парения на ней, чтобы шапка Санты парила вместе с логотипом. */
+.login-logo-wrap {
+  position: relative;
+  display: block;
+  width: fit-content;
+  margin: 0 auto 12px;
   animation: login-logo-float 4.5s ease-in-out infinite;
+}
+
+/* Шапка Санты на логотипе — только в новогоднем скине. */
+.login-hat {
+  position: absolute;
+  top: -14px;
+  right: -11px;
+  width: 46px;
+  transform: rotate(14deg);
+  filter: drop-shadow(0 3px 4px rgba(34, 58, 84, 0.3));
+  pointer-events: none;
 }
 
 @keyframes login-card-in {
@@ -1164,9 +1182,17 @@ textarea.input {
 /* Пользователи с ограничением движения получают статичную заставку. */
 @media (prefers-reduced-motion: reduce) {
   .login-bg *,
-  .login-logo,
+  .login-logo-wrap,
   .login-card {
     animation: none !important;
+  }
+
+  .ny-garland * {
+    animation: none !important;
+  }
+
+  .snow-overlay {
+    display: none !important;
   }
 }
 
@@ -1877,33 +1903,6 @@ button.day-chip {
   color: var(--ink-soft);
 }
 
-.hero-strip {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  margin-bottom: 12px;
-}
-
-.hero-strip-avatar {
-  display: inline-flex;
-  flex-shrink: 0;
-}
-
-.hero-strip-name {
-  flex: 1;
-  font-weight: 800;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.hero-form {
-  padding: 16px;
-  margin-bottom: 12px;
-}
-
 .hero-form-title {
   font-size: 17px;
   font-weight: 800;
@@ -2025,4 +2024,211 @@ button.day-chip {
 .hero-variant.selected span {
   color: var(--ink);
   font-weight: 700;
+}
+
+/* === Скины (темы) приложения: новогодний скин === */
+
+/* Прохладная палитра для winter-скина: небо, море, песок. Остальные токены не трогаем. */
+html[data-skin="newyear"] {
+  --sky-top: #a8d4f0;
+  --sky-bottom: #f4f9ff;
+  --sea: #7fb8dd;
+  --sea-deep: #3d7fb0;
+  --sand: #f2f7fb;
+  --sand-deep: #e2ecf4;
+}
+
+/* Снегопад поверх всех экранов: слой монтирует skin.ts, только для newyear-скина.
+   Снежинки — обычные div'ы с CSS-анимацией transform; pointer-events отключены. */
+.snow-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.snowflake {
+  position: absolute;
+  top: -2vh;
+  width: var(--size, 4px);
+  height: var(--size, 4px);
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.75);
+  animation: snow-fall var(--dur, 10s) linear infinite;
+  animation-delay: var(--delay, 0s);
+  will-change: transform;
+}
+
+@keyframes snow-fall {
+  from {
+    transform: translate3d(0, -4vh, 0);
+  }
+  to {
+    transform: translate3d(var(--drift, 20px), 106vh, 0);
+  }
+}
+
+/* Мигающая гирлянда по верхнему краю экрана входа (newyear-скин). */
+.ny-garland {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 90px;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.ny-garland svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Класс лампочки общий у гирлянды и у ёлки в зимней заставке. */
+.ny-bulb {
+  animation: ny-blink 1.84s ease-in-out infinite;
+  animation-delay: var(--ny-delay, 0s);
+  filter: drop-shadow(0 0 5px currentColor);
+}
+
+@keyframes ny-blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+
+/* Выбор скина в родительских настройках. */
+.skin-options {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.skin-option {
+  flex: 1;
+  min-width: 160px;
+  min-height: 56px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 2px solid transparent;
+  border-radius: 14px;
+  background: #eef3f8;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    transform 0.1s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.skin-option:active {
+  transform: scale(0.97);
+}
+
+.skin-option.selected {
+  border-color: var(--sea-deep);
+  background: rgba(61, 127, 176, 0.14);
+}
+
+.skin-emoji {
+  font-size: 22px;
+}
+
+/* === Этап скинов: гирлянда ребёнка, сугробы на чипах, аватар героя === */
+
+/* Гирлянда под топбаром экрана ребёнка — только в новогоднем скине.
+   Генератор — в skin.ts; мигание лампочек — класс ny-bulb. */
+.ny-garland-child {
+  position: relative;
+  height: 46px;
+  margin: -2px 0 4px;
+  pointer-events: none;
+}
+
+.ny-garland-child svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Снеговые сугробы на чипах «Монеты» и «Бонусы мотивации» — только новогодний скин.
+   Сугроб выступает над краем чипа и отбрасывает тень, поэтому виден и на белой карточке. */
+html[data-skin="newyear"] .balance-chip::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  left: 4%;
+  right: 4%;
+  height: 20px;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20120%2022'%20preserveAspectRatio='none'%3E%3Cpath%20d='M5%2015%20Q11%205%2022%208%20Q31%201%2042%206%20Q53%200%2064%206%20Q75%201%2086%207%20Q97%203%20106%209%20Q113%2011%20113%2015%20Q60%2020%205%2015%20Z'%20fill='%23ffffff'/%3E%3C/svg%3E");
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 1.5px 1.5px rgba(34, 58, 84, 0.4));
+  pointer-events: none;
+}
+
+/* Аватар героя: в одном ряду с меню островов; тап открывает модалку имени и внешности. */
+.hero-avatar-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  margin-left: auto;
+  flex-shrink: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition:
+    transform 0.12s ease,
+    border-color 0.15s ease;
+}
+
+.hero-avatar-btn:active {
+  transform: scale(0.92);
+}
+
+/* Пока у героя нет имени: подсветка и «плюсик», чтобы кнопка не терялась. */
+.hero-avatar-btn.empty {
+  border-color: var(--primary);
+  background: #fff6ea;
+}
+
+.hero-avatar-plus {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid #ffffff;
+}
+
+/* Модалка героя: шире обычной и прокручивается на низких экранах. */
+.modal-hero {
+  max-width: 480px;
+  max-height: 86vh;
+  overflow-y: auto;
 }

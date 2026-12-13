@@ -14,11 +14,13 @@ import {
   type Reward,
   type RewardInput,
   type RewardRequest,
+  type SkinId,
   type TaskTemplate,
   type WalletOp,
 } from "../api";
 import { itemIcon } from "../icons";
 import { createIsland, type IslandHandle } from "../island";
+import { applySkin } from "../skin";
 import { confirmDialog, escapeHtml, formatDate, formatDateTime, showToast } from "../ui";
 
 type ParentTab = "queue" | "history" | "templates" | "island" | "rewards" | "settings" | "dev";
@@ -979,7 +981,25 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
 
   function renderSettings(content: HTMLElement): void {
     const currentBonus = settings?.island_bonus_amount ?? 500;
+    const currentSkin: SkinId = settings?.skin ?? "classic";
     content.innerHTML = `
+      <div class="card settings-card">
+        <h2 class="section-title">Оформление приложения</h2>
+        <p class="settings-note">
+          Тема всего приложения: экран входа, фон и снегопад. Применяется сразу на этом устройстве;
+          на других устройствах семьи появится после перезагрузки страницы.
+        </p>
+        <div class="skin-options">
+          <button class="skin-option${currentSkin === "classic" ? " selected" : ""}" data-skin="classic" type="button">
+            <span class="skin-emoji" aria-hidden="true">🏝️</span>
+            Классическое
+          </button>
+          <button class="skin-option${currentSkin === "newyear" ? " selected" : ""}" data-skin="newyear" type="button">
+            <span class="skin-emoji" aria-hidden="true">🎄</span>
+            Новогоднее
+          </button>
+        </div>
+      </div>
       <div class="card settings-card">
         <h2 class="section-title">Бонус за прохождение острова</h2>
         <p class="settings-note">
@@ -1010,6 +1030,9 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       </div>`;
 
     content.querySelector("#set-save")!.addEventListener("click", () => void saveSettings());
+    content.querySelectorAll<HTMLButtonElement>(".skin-option").forEach((btn) => {
+      btn.addEventListener("click", () => void saveSkin(btn.dataset.skin as SkinId));
+    });
     content.querySelector("#backup-export")!.addEventListener("click", () => {
       window.location.href = backupExportUrl;
       showToast("Копия данных скачивается…");
@@ -1023,6 +1046,22 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     });
   }
 
+  // Выбор оформления сохраняется сразу и применяется без перезагрузки страницы.
+  async function saveSkin(skin: SkinId): Promise<void> {
+    if (!skin || skin === (settings?.skin ?? "classic")) return;
+    try {
+      await api.updateSettings({ skin });
+      if (settings) {
+        settings = { ...settings, skin };
+      }
+      applySkin(skin);
+      showToast(skin === "newyear" ? "Новогоднее оформление включено 🎄" : "Классическое оформление включено");
+      renderAll();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
   async function saveSettings(): Promise<void> {
     const input = root.querySelector<HTMLInputElement>("#set-island-bonus");
     if (!input) return;
@@ -1033,7 +1072,7 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     }
     try {
       await api.updateSettings({ island_bonus_amount: amount });
-      settings = { island_bonus_amount: amount };
+      settings = { ...(settings ?? { island_bonus_amount: 500, skin: "classic" as SkinId }), island_bonus_amount: amount };
       showToast(`Теперь за полностью заставленный остров начисляется +${amount} бонусов`);
       await refresh();
     } catch (err) {
