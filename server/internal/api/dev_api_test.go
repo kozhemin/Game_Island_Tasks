@@ -129,3 +129,31 @@ func TestDevGrantFlow(t *testing.T) {
 		t.Fatal("родительский вид острова должен содержать каталог")
 	}
 }
+
+func TestTemplateStreakViaAPI(t *testing.T) {
+	testServer := newTestServer(t)
+	parent := login(t, testServer, "parent", "p1")
+
+	response := postJSON(t, parent, testServer.URL+"/api/parent/templates", map[string]any{
+		"title": "Серия-тест", "reward": 5, "days": []int{7}, "sort_order": 1,
+		"enabled": true, "task_group": "morning", "streak_days": 3, "streak_bonus": 40,
+	})
+	requireStatus(t, response, http.StatusCreated)
+	created := decodeBody[map[string]any](t, response)
+	if created["streak_days"] != float64(3) || created["streak_bonus"] != float64(40) {
+		t.Fatalf("созданный шаблон: %+v", created)
+	}
+
+	response = getJSON(t, parent, testServer.URL+"/api/parent/templates")
+	templates := decodeBody[[]map[string]any](t, response)
+	for _, template := range templates {
+		if template["title"] != "Серия-тест" {
+			continue
+		}
+		if template["streak_days"] != float64(3) || template["streak_bonus"] != float64(40) {
+			t.Fatalf("шаблон из списка: %+v", template)
+		}
+		return
+	}
+	t.Fatal("шаблон «Серия-тест» не найден в списке")
+}

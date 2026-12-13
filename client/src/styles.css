@@ -1805,6 +1805,35 @@ button.day-chip {
   margin-top: 10px;
 }
 
+/* === Бонус за серию выполнения задания === */
+
+.streak-fields {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.streak-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--ink-soft);
+}
+
+.streak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  background: #eef3f8;
+  border-radius: 999px;
+  padding: 3px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
 .input-narrow {
   max-width: 140px;
 }

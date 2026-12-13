@@ -241,7 +241,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
   async function confirmTask(id: number): Promise<void> {
     try {
       const result = await api.confirmTask(id);
-      showToast(result.awarded ? "Подтверждено: монеты начислены" : "Это задание уже было подтверждено");
+      const streak = result.streak_bonus ? ` · серия! +${result.streak_bonus} бонусов` : "";
+      showToast(result.awarded ? `Подтверждено: монеты начислены${streak}` : "Это задание уже было подтверждено");
       await refresh();
     } catch (err) {
       showToast(errorMessage(err), true);
@@ -352,6 +353,11 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
                     <span class="task-reward">+${template.reward}</span>
                   </div>
                   <div class="day-chips">${dayChips(template.days)}</div>
+                  ${
+                    template.streak_days > 0
+                      ? `<div class="streak-chip">Серия: ${template.streak_days} дн. подряд → <span class="gem"></span>${template.streak_bonus}</div>`
+                      : ""
+                  }
                   <div class="tpl-foot">
                     <label class="switch">
                       <input type="checkbox" data-toggle="${template.id}" ${template.enabled ? "checked" : ""} />
@@ -374,6 +380,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
         sort_order: templates.length + 1,
         enabled: true,
         task_group: "morning",
+        streak_days: 0,
+        streak_bonus: 0,
       };
       renderAll();
     });
@@ -434,6 +442,23 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
           </div>
         </div>
         <div class="field">
+          <span class="field-label">Бонус за серию (необязательно)</span>
+          <div class="streak-fields">
+            <label class="streak-field">
+              <span>Дней подряд (0–7)</span>
+              <input class="input input-narrow" id="tpl-streak-days" type="number" min="0" max="7" step="1" value="${template.streak_days}" />
+            </label>
+            <label class="streak-field">
+              <span>Бонусов</span>
+              <input class="input input-narrow" id="tpl-streak-bonus" type="number" min="0" step="1" value="${template.streak_bonus}" />
+            </label>
+          </div>
+          <p class="settings-note">
+            Ребёнок выполняет задание N дней подряд — получает бонус. После выдачи бонуса серия начинается заново.
+            Дни, в которые задание не ставится (например, выходные у будних заданий), серию не рвут.
+          </p>
+        </div>
+        <div class="field">
           <span class="field-label">Порядок отображения</span>
           <input class="input" id="tpl-sort" type="number" min="0" step="1" value="${template.sort_order}" />
         </div>
@@ -478,6 +503,12 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     content.querySelector<HTMLInputElement>("#tpl-enabled")?.addEventListener("change", (event) => {
       if (editing) editing.enabled = (event.target as HTMLInputElement).checked;
     });
+    content.querySelector<HTMLInputElement>("#tpl-streak-days")?.addEventListener("input", (event) => {
+      if (editing) editing.streak_days = Number((event.target as HTMLInputElement).value) || 0;
+    });
+    content.querySelector<HTMLInputElement>("#tpl-streak-bonus")?.addEventListener("input", (event) => {
+      if (editing) editing.streak_bonus = Number((event.target as HTMLInputElement).value) || 0;
+    });
 
     content.querySelector<HTMLInputElement>("#tpl-title")?.focus();
   }
@@ -506,6 +537,16 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       showToast("Выбери хотя бы один день недели", true);
       return;
     }
+    const streakDays = Number(root.querySelector<HTMLInputElement>("#tpl-streak-days")!.value) || 0;
+    const streakBonus = Number(root.querySelector<HTMLInputElement>("#tpl-streak-bonus")!.value) || 0;
+    if (!Number.isInteger(streakDays) || streakDays < 0 || streakDays > 7) {
+      showToast("Дней подряд для серии — целое число от 0 до 7", true);
+      return;
+    }
+    if (streakDays > 0 && (!Number.isInteger(streakBonus) || streakBonus < 1)) {
+      showToast("Бонус за серию — целое число больше нуля", true);
+      return;
+    }
 
     const template: TaskTemplate = {
       id: current.id,
@@ -515,6 +556,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       sort_order: sortOrder,
       enabled,
       task_group: current.task_group || "morning",
+      streak_days: streakDays,
+      streak_bonus: streakDays > 0 ? streakBonus : 0,
     };
 
     try {
