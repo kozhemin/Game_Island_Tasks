@@ -1185,11 +1185,19 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
 
     const items = islandView.items.filter((item) => item.island_id === island.id);
     const placedCount = items.filter((item) => item.slot !== null).length;
+    const placedKinds = new Set(
+      items.filter((item) => item.slot !== null).map((item) => item.kind),
+    ).size;
+    // Порог зеркалит серверное правило islandRequiredDifferentKinds (min(5, размер каталога острова)).
+    const islandCatalogCount = (islandView.catalog ?? []).filter((item) => item.island_id === island.id).length;
+    const requiredKinds = Math.min(5, islandCatalogCount);
     const locked = !island.unlocked;
     const stateKey = `${island.id}:${island.unlocked}:${island.theme}`;
+    const diversityText =
+      placedKinds >= requiredKinds ? `${placedKinds}` : `${placedKinds} из ${requiredKinds}`;
     const captionText = locked
       ? `Предпросмотр — ${island.slot_count} мест`
-      : `Занято ${placedCount} из ${island.slot_count} мест`;
+      : `Занято ${placedCount} из ${island.slot_count} мест · разных предметов ${diversityText}`;
 
     const mount = content.querySelector("#phaser-mount");
     if (mount && islandHandle && renderedIslandKey === stateKey) {

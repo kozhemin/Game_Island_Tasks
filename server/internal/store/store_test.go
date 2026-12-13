@@ -704,11 +704,13 @@ func TestIslandCompletionBonus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	flowers := catalog[0]
-
+	if len(catalog) < 5 {
+		t.Fatalf("в каталоге %d предметов, нужно минимум 5 для проверки разнообразия", len(catalog))
+	}
+	// Засеваем остров разными предметами (цикл по первым пяти) — бонус за разнообразие.
 	var lastItemID int64
 	for i := 0; i < 16; i++ {
-		item, err := gameStore.Purchase(ctx, flowers.ID, fmt.Sprintf("op-fill-%d", i))
+		item, err := gameStore.Purchase(ctx, catalog[i%5].ID, fmt.Sprintf("op-fill-%d", i))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -749,7 +751,7 @@ func TestIslandCompletionBonus(t *testing.T) {
 	if err := gameStore.StashItem(ctx, lastItemID); err != nil {
 		t.Fatal(err)
 	}
-	another, err := gameStore.Purchase(ctx, flowers.ID, "op-fill-again")
+	another, err := gameStore.Purchase(ctx, catalog[0].ID, "op-fill-again")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -774,6 +776,110 @@ func TestIslandCompletionBonus(t *testing.T) {
 	}
 	if len(visible) != 2 {
 		t.Fatalf("после открытия островов %d, ожидалось 2", len(visible))
+	}
+}
+
+// Защита от хитрости: весь остров из одного дешёвого предмета бонус не даёт —
+// нужны РАЗНЫЕ предметы (минимум 5, либо всё, что есть в каталоге острова).
+func TestIslandDiversityRequirement(t *testing.T) {
+	gameStore := newTestStore(t)
+	ctx := context.Background()
+	giveCoins(t, gameStore, 2000)
+
+	visible, err := gameStore.ListIslands(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mainID := visible[0].ID
+	catalog, err := gameStore.ListCatalog(ctx, mainID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(catalog) < 5 {
+		t.Fatalf("в каталоге %d предметов, нужно минимум 5", len(catalog))
+	}
+	flowers, stone, palm, garden, bench := catalog[0], catalog[1], catalog[2], catalog[3], catalog[4]
+
+	// Хитрость: засадить весь остров цветочками (самый дешёвый предмет) — один вид, бонуса нет.
+	flowerIDs := make([]int64, 0, 16)
+	for i := 0; i < 16; i++ {
+		item, err := gameStore.Purchase(ctx, flowers.ID, fmt.Sprintf("trick-%d", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		flowerIDs = append(flowerIDs, item.ID)
+		outcome, err := gameStore.PlaceItem(ctx, item.ID, i+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if outcome.BonusAwarded {
+			t.Fatal("бонус не должен начисляться за однообразный остров")
+		}
+		if i == 15 {
+			if !outcome.IslandFull {
+				t.Fatal("остров должен быть помечен заполненным")
+			}
+			if outcome.DifferentKinds != 1 || outcome.RequiredDifferent != 5 {
+				t.Fatalf("разные предметы: %d из %d, ожидалось 1 из 5", outcome.DifferentKinds, outcome.RequiredDifferent)
+			}
+		}
+	}
+
+	entries, err := gameStore.ListBonusEntries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("журнал бонусов должен быть пуст: %+v", entries)
+	}
+	visible, err = gameStore.ListIslands(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(visible) != 1 {
+		t.Fatalf("следующий остров не должен открываться без бонуса, получено %d", len(visible))
+	}
+
+	// Меняем цветочки на разные предметы: бонус начисляется при появлении 5-го вида.
+	swaps := []CatalogItem{stone, palm, garden, bench}
+	for index, swap := range swaps {
+		slot := 16 - index
+		if err := gameStore.StashItem(ctx, flowerIDs[15-index]); err != nil {
+			t.Fatal(err)
+		}
+		item, err := gameStore.Purchase(ctx, swap.ID, fmt.Sprintf("swap-%d", index))
+		if err != nil {
+			t.Fatal(err)
+		}
+		outcome, err := gameStore.PlaceItem(ctx, item.ID, slot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if index == len(swaps)-1 {
+			if !outcome.BonusAwarded || outcome.BonusAmount != 500 {
+				t.Fatalf("5-й вид должен принести +500 бонусов: %+v", outcome)
+			}
+			if outcome.UnlockedIsland != "Ледяной остров" {
+				t.Fatalf("должен открыться следующий остров, получено %q", outcome.UnlockedIsland)
+			}
+		} else if outcome.BonusAwarded {
+			t.Fatalf("бонус не должен начисляться до нужного числа видов (шаг %d)", index)
+		}
+	}
+
+	bonus, err := gameStore.BonusBalance(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bonus != 500 {
+		t.Fatalf("бонус %d, ожидалось 500", bonus)
+	}
+	visible, err = gameStore.ListIslands(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(visible) != 2 {
+		t.Fatalf("после бонуса островов %d, ожидалось 2", len(visible))
 	}
 }
 

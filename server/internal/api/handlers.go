@@ -207,6 +207,11 @@ func (s *Server) handlePlaceItem(w http.ResponseWriter, r *http.Request) {
 			response["unlocked_island"] = outcome.UnlockedIsland
 		}
 	}
+	if outcome.IslandFull {
+		response["island_full"] = true
+		response["different_kinds"] = outcome.DifferentKinds
+		response["required_different"] = outcome.RequiredDifferent
+	}
 	writeJSON(w, http.StatusOK, response)
 }
 

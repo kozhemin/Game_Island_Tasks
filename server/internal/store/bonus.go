@@ -13,7 +13,15 @@ type PlaceOutcome struct {
 	BonusAwarded   bool   `json:"bonus_awarded,omitempty"`
 	BonusAmount    int    `json:"bonus_amount,omitempty"`
 	UnlockedIsland string `json:"unlocked_island,omitempty"`
+	// Остров заполнен, но бонус не начислен: не хватает РАЗНЫХ предметов (защита от «острова из одних цветочков»).
+	IslandFull        bool `json:"island_full,omitempty"`
+	DifferentKinds    int  `json:"different_kinds,omitempty"`
+	RequiredDifferent int  `json:"required_different,omitempty"`
 }
+
+// Минимум РАЗНЫХ предметов на острове для бонуса за прохождение.
+// Если в каталоге острова меньше предметов, порог равен числу предметов каталога.
+const islandRequiredDifferentKinds = 5
 
 type BonusEntry struct {
 	ID        int64  `json:"id"`
@@ -97,20 +105,41 @@ func (s *Store) ListBonusEntries(ctx context.Context) ([]BonusEntry, error) {
 
 func awardIslandCompletion(ctx context.Context, tx *sql.Tx, islandID int64) (PlaceOutcome, error) {
 	var (
-		name      string
-		sortOrder int
-		slotCount int
-		filled    int
+		name         string
+		sortOrder    int
+		slotCount    int
+		filled       int
+		distinctKind int
+		catalogCount int
 	)
 	err := tx.QueryRowContext(ctx, `
 		SELECT i.name, i.sort_order, i.slot_count,
-			(SELECT COUNT(*) FROM child_items ci WHERE ci.island_id = i.id AND ci.slot IS NOT NULL)
-		FROM islands i WHERE i.id = ?`, islandID).Scan(&name, &sortOrder, &slotCount, &filled)
+			(SELECT COUNT(*) FROM child_items ci WHERE ci.island_id = i.id AND ci.slot IS NOT NULL),
+			(SELECT COUNT(DISTINCT c.kind) FROM child_items ci
+				JOIN catalog_items c ON c.id = ci.catalog_id
+				WHERE ci.island_id = i.id AND ci.slot IS NOT NULL),
+			(SELECT COUNT(*) FROM catalog_items WHERE island_id = i.id)
+		FROM islands i WHERE i.id = ?`, islandID).Scan(&name, &sortOrder, &slotCount, &filled, &distinctKind, &catalogCount)
 	if err != nil {
 		return PlaceOutcome{}, err
 	}
-	if filled < slotCount {
-		return PlaceOutcome{}, nil
+
+	required := islandRequiredDifferentKinds
+	if catalogCount < required {
+		required = catalogCount
+	}
+	if catalogCount == 0 {
+		required = 1
+	}
+	outcome := PlaceOutcome{
+		IslandFull:        filled >= slotCount,
+		DifferentKinds:    distinctKind,
+		RequiredDifferent: required,
+	}
+	// Защита от хитрости: все места заняты, но остров однообразный (например, весь из камней) —
+	// бонус не начисляется, пока ребёнок не поставит разные предметы.
+	if filled < slotCount || distinctKind < required {
+		return outcome, nil
 	}
 
 	bonusAmount, err := islandBonusAmountTx(ctx, tx)
@@ -129,10 +158,11 @@ func awardIslandCompletion(ctx context.Context, tx *sql.Tx, islandID int64) (Pla
 		return PlaceOutcome{}, err
 	}
 	if awarded == 0 {
-		return PlaceOutcome{}, nil
+		return outcome, nil
 	}
 
-	outcome := PlaceOutcome{BonusAwarded: true, BonusAmount: bonusAmount}
+	outcome.BonusAwarded = true
+	outcome.BonusAmount = bonusAmount
 
 	var unlockedName string
 	err = tx.QueryRowContext(ctx, `

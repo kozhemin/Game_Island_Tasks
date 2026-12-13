@@ -739,6 +739,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     if (mount && islandHandle && renderedHeroKey === stateKey) {
       renderInventory(content);
       renderActionBar();
+      renderIslandCaption();
       islandHandle.sync(itemsOnCurrentIsland(), selectedItemId);
       return;
     }
@@ -756,6 +757,7 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
               <button class="btn btn-ghost" id="btn-cancel" type="button">Отмена</button>
             </div>
           </div>
+          <div class="island-caption" id="island-caption"></div>
         </section>
         <aside class="inventory-panel">
           <h2 class="section-title">В инвентаре</h2>
@@ -797,7 +799,28 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     }
 
     renderActionBar();
+    renderIslandCaption();
     islandHandle?.sync(itemsOnCurrentIsland(), selectedItemId);
+  }
+
+  /** Счётчик под сценой: занято мест и сколько РАЗНЫХ предметов (бонус — за разнообразие). */
+  function renderIslandCaption(): void {
+    const caption = root.querySelector("#island-caption");
+    if (!caption) return;
+    const island = currentIsland();
+    if (!island) {
+      caption.textContent = "";
+      return;
+    }
+    const placed = itemsOnCurrentIsland().filter((item) => item.slot !== null);
+    const distinctKinds = new Set(placed.map((item) => item.kind)).size;
+    // Порог зеркалит серверное правило islandRequiredDifferentKinds (min(5, размер каталога острова)).
+    const requiredKinds = Math.min(5, catalog.length);
+    const diversityText =
+      distinctKinds >= requiredKinds
+        ? `${distinctKinds}`
+        : `${distinctKinds} из ${requiredKinds}`;
+    caption.textContent = `Занято ${placed.length} из ${island.slot_count} мест · разных предметов ${diversityText}`;
   }
 
   function renderInventory(content: HTMLElement): void {
@@ -860,6 +883,14 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
     try {
       const result = await api.placeItem(selectedItemId, slot);
       let message = `Готово! Предмет занял место ${slot}`;
+      if (
+        result.island_full &&
+        (result.different_kinds ?? 0) < (result.required_different ?? 0)
+      ) {
+        message =
+          `Все места заняты! Бонус даётся за разные предметы: сейчас ${result.different_kinds} из ${result.required_different}. ` +
+          "Убери лишний предмет и поставь другой — бонус начислится автоматически";
+      }
       if (result.bonus_awarded) {
         message = `Остров полностью заставлен! Начислено +${result.bonus_amount ?? 0} бонусов`;
         if (result.unlocked_island) {

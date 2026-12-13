@@ -61,6 +61,10 @@ export interface PlaceResult {
   bonus_awarded?: boolean;
   bonus_amount?: number;
   unlocked_island?: string;
+  /** Остров заполнен; если different_kinds < required_different — бонус не начислен (нужны разные предметы). */
+  island_full?: boolean;
+  different_kinds?: number;
+  required_different?: number;
 }
 
 export interface CatalogItem {
