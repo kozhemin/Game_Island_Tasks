@@ -241,7 +241,11 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
   async function confirmTask(id: number): Promise<void> {
     try {
       const result = await api.confirmTask(id);
-      const streak = result.streak_bonus ? ` · серия! +${result.streak_bonus} бонусов` : "";
+      const streak = result.streak_amount
+        ? ` · серия! +${result.streak_amount} ${
+            result.streak_currency === "coin" ? coinsWord(result.streak_amount) : bonusesWord(result.streak_amount)
+          }`
+        : "";
       showToast(result.awarded ? `Подтверждено: монеты начислены${streak}` : "Это задание уже было подтверждено");
       await refresh();
     } catch (err) {
@@ -355,7 +359,9 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
                   <div class="day-chips">${dayChips(template.days)}</div>
                   ${
                     template.streak_days > 0
-                      ? `<div class="streak-chip">Серия: ${template.streak_days} дн. подряд → <span class="gem"></span>${template.streak_bonus}</div>`
+                      ? `<div class="streak-chip">Серия: ${template.streak_days} дн. подряд → <span class="${
+                          template.streak_currency === "coin" ? "coin" : "gem"
+                        }"></span>${template.streak_amount}</div>`
                       : ""
                   }
                   <div class="tpl-foot">
@@ -381,7 +387,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
         enabled: true,
         task_group: "morning",
         streak_days: 0,
-        streak_bonus: 0,
+        streak_amount: 0,
+        streak_currency: "bonus",
       };
       renderAll();
     });
@@ -404,6 +411,24 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     return DAY_NAMES.map(
       (name, index) => `<span class="day-chip ${days.includes(index + 1) ? "on" : ""}">${name}</span>`,
     ).join("");
+  }
+
+  function coinsWord(n: number): string {
+    const mod100 = n % 100;
+    const mod10 = n % 10;
+    if (mod100 >= 11 && mod100 <= 14) return "монет";
+    if (mod10 === 1) return "монету";
+    if (mod10 >= 2 && mod10 <= 4) return "монеты";
+    return "монет";
+  }
+
+  function bonusesWord(n: number): string {
+    const mod100 = n % 100;
+    const mod10 = n % 10;
+    if (mod100 >= 11 && mod100 <= 14) return "бонусов";
+    if (mod10 === 1) return "бонус";
+    if (mod10 >= 2 && mod10 <= 4) return "бонуса";
+    return "бонусов";
   }
 
   async function toggleTemplate(id: number, enabled: boolean): Promise<void> {
@@ -442,20 +467,34 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
           </div>
         </div>
         <div class="field">
-          <span class="field-label">Бонус за серию (необязательно)</span>
+          <span class="field-label">Награда за серию (необязательно)</span>
           <div class="streak-fields">
             <label class="streak-field">
               <span>Дней подряд (0–7)</span>
               <input class="input input-narrow" id="tpl-streak-days" type="number" min="0" max="7" step="1" value="${template.streak_days}" />
             </label>
+            <div class="streak-field">
+              <span>Чем платить</span>
+              <div class="streak-currency">
+                <label class="streak-currency-opt">
+                  <input type="radio" name="tpl-streak-currency" value="bonus" ${template.streak_currency !== "coin" ? "checked" : ""} />
+                  <span class="gem"></span> Бонусы
+                </label>
+                <label class="streak-currency-opt">
+                  <input type="radio" name="tpl-streak-currency" value="coin" ${template.streak_currency === "coin" ? "checked" : ""} />
+                  <span class="coin"></span> Монеты
+                </label>
+              </div>
+            </div>
             <label class="streak-field">
-              <span>Бонусов</span>
-              <input class="input input-narrow" id="tpl-streak-bonus" type="number" min="0" step="1" value="${template.streak_bonus}" />
+              <span>Количество</span>
+              <input class="input input-narrow" id="tpl-streak-amount" type="number" min="0" step="1" value="${template.streak_amount}" />
             </label>
           </div>
           <p class="settings-note">
-            Ребёнок выполняет задание N дней подряд — получает бонус. После выдачи бонуса серия начинается заново.
-            Дни, в которые задание не ставится (например, выходные у будних заданий), серию не рвут.
+            Ребёнок выполняет задание N дней подряд — получает выбранную награду (бонусы или монеты).
+            После выдачи награды серия начинается заново. Дни, в которые задание не ставится
+            (например, выходные у будних заданий), серию не рвут.
           </p>
         </div>
         <div class="field">
@@ -506,8 +545,13 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     content.querySelector<HTMLInputElement>("#tpl-streak-days")?.addEventListener("input", (event) => {
       if (editing) editing.streak_days = Number((event.target as HTMLInputElement).value) || 0;
     });
-    content.querySelector<HTMLInputElement>("#tpl-streak-bonus")?.addEventListener("input", (event) => {
-      if (editing) editing.streak_bonus = Number((event.target as HTMLInputElement).value) || 0;
+    content.querySelector<HTMLInputElement>("#tpl-streak-amount")?.addEventListener("input", (event) => {
+      if (editing) editing.streak_amount = Number((event.target as HTMLInputElement).value) || 0;
+    });
+    content.querySelectorAll<HTMLInputElement>('input[name="tpl-streak-currency"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (editing && radio.checked) editing.streak_currency = radio.value;
+      });
     });
 
     content.querySelector<HTMLInputElement>("#tpl-title")?.focus();
@@ -538,13 +582,15 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       return;
     }
     const streakDays = Number(root.querySelector<HTMLInputElement>("#tpl-streak-days")!.value) || 0;
-    const streakBonus = Number(root.querySelector<HTMLInputElement>("#tpl-streak-bonus")!.value) || 0;
+    const streakAmount = Number(root.querySelector<HTMLInputElement>("#tpl-streak-amount")!.value) || 0;
+    const streakCurrency =
+      root.querySelector<HTMLInputElement>('input[name="tpl-streak-currency"]:checked')?.value ?? "bonus";
     if (!Number.isInteger(streakDays) || streakDays < 0 || streakDays > 7) {
       showToast("Дней подряд для серии — целое число от 0 до 7", true);
       return;
     }
-    if (streakDays > 0 && (!Number.isInteger(streakBonus) || streakBonus < 1)) {
-      showToast("Бонус за серию — целое число больше нуля", true);
+    if (streakDays > 0 && (!Number.isInteger(streakAmount) || streakAmount < 1)) {
+      showToast("Награда за серию — целое число больше нуля", true);
       return;
     }
 
@@ -557,7 +603,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       enabled,
       task_group: current.task_group || "morning",
       streak_days: streakDays,
-      streak_bonus: streakDays > 0 ? streakBonus : 0,
+      streak_amount: streakDays > 0 ? streakAmount : 0,
+      streak_currency: streakCurrency,
     };
 
     try {

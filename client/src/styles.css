@@ -1811,6 +1811,7 @@ button.day-chip {
   display: flex;
   gap: 12px;
   flex-wrap: wrap;
+  align-items: flex-end;
 }
 
 .streak-field {
@@ -1819,6 +1820,28 @@ button.day-chip {
   gap: 4px;
   font-size: 14px;
   color: var(--ink-soft);
+}
+
+/* Выбор валюты награды за серию: бонусы или монеты. */
+.streak-currency {
+  display: flex;
+  gap: 8px;
+}
+
+.streak-currency-opt {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #eef3f8;
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.streak-currency-opt input {
+  width: 16px;
+  height: 16px;
 }
 
 .streak-chip {

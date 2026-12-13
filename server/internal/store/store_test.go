@@ -959,12 +959,12 @@ func TestStreakBonus(t *testing.T) {
 	created, err := gameStore.CreateTemplate(ctx, TaskTemplate{
 		Title: "Заправил постель", Reward: 5, Days: []int{1, 2, 3, 4, 5, 6, 7},
 		SortOrder: 50, Enabled: true, TaskGroup: "morning",
-		StreakDays: 3, StreakBonus: 50,
+		StreakDays: 3, StreakAmount: 50,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.StreakDays != 3 || created.StreakBonus != 50 {
+	if created.StreakDays != 3 || created.StreakAmount != 50 {
 		t.Fatalf("шаблон: %+v", created)
 	}
 
@@ -974,16 +974,16 @@ func TestStreakBonus(t *testing.T) {
 		ids[date] = insertTaskPending(t, gameStore, created.ID, created.Title, created.Reward, date)
 	}
 
-	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-10"]); outcome.StreakBonus != 0 {
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-10"]); outcome.StreakAmount != 0 {
 		t.Fatalf("день 1: %+v", outcome)
 	}
-	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-11"]); outcome.StreakBonus != 0 {
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-11"]); outcome.StreakAmount != 0 {
 		t.Fatalf("день 2: %+v", outcome)
 	}
-	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-12"]); outcome.StreakBonus != 50 {
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-12"]); outcome.StreakAmount != 50 {
 		t.Fatalf("день 3 должен принести бонус серии: %+v", outcome)
 	}
-	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-13"]); outcome.StreakBonus != 0 {
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-13"]); outcome.StreakAmount != 0 {
 		t.Fatalf("день 4 (после сброса серии) не должен давать бонус: %+v", outcome)
 	}
 
@@ -1008,13 +1008,13 @@ func TestStreakBonus(t *testing.T) {
 	ids["2026-12-17"] = insertTaskPending(t, gameStore, created.ID, created.Title, created.Reward, "2026-12-17")
 	ids["2026-12-18"] = insertTaskPending(t, gameStore, created.ID, created.Title, created.Reward, "2026-12-18")
 	// 14-го подтверждение после бонуса — серия ещё не набрана.
-	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-14"]); outcome.StreakBonus != 0 {
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-14"]); outcome.StreakAmount != 0 {
 		t.Fatalf("14-е число: %+v", outcome)
 	}
 	// 15-го пропуск; 16–18 — новая серия из 3 дней.
 	confirmTaskNow(t, gameStore, ids["2026-12-16"])
 	confirmTaskNow(t, gameStore, ids["2026-12-17"])
-	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-18"]); outcome.StreakBonus != 50 {
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-18"]); outcome.StreakAmount != 50 {
 		t.Fatalf("вторая серия должна принести бонус: %+v", outcome)
 	}
 	bonus, err = gameStore.BonusBalance(ctx)
@@ -1040,7 +1040,7 @@ func TestStreakBonus(t *testing.T) {
 		t.Fatal("отметка выданной серии должна быть установлена")
 	}
 	template.StreakDays = 2
-	template.StreakBonus = 70
+	template.StreakAmount = 70
 	if err := gameStore.UpdateTemplate(ctx, template.ID, template); err != nil {
 		t.Fatal(err)
 	}
@@ -1062,7 +1062,7 @@ func TestStreakWeekdayScheduleSkipsWeekend(t *testing.T) {
 	created, err := gameStore.CreateTemplate(ctx, TaskTemplate{
 		Title: "Сам собрался в школу", Reward: 5, Days: []int{1, 2, 3, 4, 5},
 		SortOrder: 50, Enabled: true, TaskGroup: "morning",
-		StreakDays: 5, StreakBonus: 100,
+		StreakDays: 5, StreakAmount: 100,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1097,8 +1097,8 @@ func TestStreakWeekdayScheduleSkipsWeekend(t *testing.T) {
 		if i == 4 {
 			expected = 100
 		}
-		if outcome.StreakBonus != expected {
-			t.Fatalf("%s: бонус %d, ожидалось %d", date, outcome.StreakBonus, expected)
+		if outcome.StreakAmount != expected {
+			t.Fatalf("%s: бонус %d, ожидалось %d", date, outcome.StreakAmount, expected)
 		}
 	}
 	for i, date := range week2 {
@@ -1107,8 +1107,8 @@ func TestStreakWeekdayScheduleSkipsWeekend(t *testing.T) {
 		if i == 4 {
 			expected = 100
 		}
-		if outcome.StreakBonus != expected {
-			t.Fatalf("%s: бонус %d, ожидалось %d", date, outcome.StreakBonus, expected)
+		if outcome.StreakAmount != expected {
+			t.Fatalf("%s: бонус %d, ожидалось %d", date, outcome.StreakAmount, expected)
 		}
 	}
 
@@ -1128,7 +1128,7 @@ func TestStreakOutOfOrderConfirmation(t *testing.T) {
 	created, err := gameStore.CreateTemplate(ctx, TaskTemplate{
 		Title: "Умылся и почистил зубы", Reward: 5, Days: []int{1, 2, 3, 4, 5, 6, 7},
 		SortOrder: 50, Enabled: true, TaskGroup: "morning",
-		StreakDays: 3, StreakBonus: 30,
+		StreakDays: 3, StreakAmount: 30,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1139,13 +1139,13 @@ func TestStreakOutOfOrderConfirmation(t *testing.T) {
 	for _, date := range []string{"2026-12-10", "2026-12-11", "2026-12-12"} {
 		ids[date] = insertTaskPending(t, gameStore, created.ID, created.Title, created.Reward, date)
 	}
-	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-12"]); outcome.StreakBonus != 0 {
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-12"]); outcome.StreakAmount != 0 {
 		t.Fatalf("сб: %+v", outcome)
 	}
-	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-11"]); outcome.StreakBonus != 0 {
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-11"]); outcome.StreakAmount != 0 {
 		t.Fatalf("пт: %+v", outcome)
 	}
-	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-10"]); outcome.StreakBonus != 30 {
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-10"]); outcome.StreakAmount != 30 {
 		t.Fatalf("чт (замыкает серию из 3 дней) должен принести бонус: %+v", outcome)
 	}
 
@@ -1162,20 +1162,83 @@ func TestStreakValidation(t *testing.T) {
 	gameStore := newTestStore(t)
 	ctx := context.Background()
 
-	if _, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: 8, StreakBonus: 10}); !errors.Is(err, ErrInvalidInput) {
+	if _, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: 8, StreakAmount: 10}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("8 дней подряд должно отклоняться, получено %v", err)
 	}
-	if _, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: -1, StreakBonus: 10}); !errors.Is(err, ErrInvalidInput) {
+	if _, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: -1, StreakAmount: 10}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("отрицательное число дней должно отклоняться, получено %v", err)
 	}
-	if _, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: 3, StreakBonus: 0}); !errors.Is(err, ErrInvalidInput) {
+	if _, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: 3, StreakAmount: 0}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("серия без бонуса должна отклоняться, получено %v", err)
 	}
-	created, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: 0, StreakBonus: 50})
+	created, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: 0, StreakAmount: 50})
 	if err != nil {
-		t.Fatalf("серия выключена — бонус должен нормализоваться в 0: %v", err)
+		t.Fatalf("серия выключена — награда должна нормализоваться в 0: %v", err)
 	}
-	if created.StreakBonus != 0 {
-		t.Fatalf("стreak_bonus %d, ожидалось 0", created.StreakBonus)
+	if created.StreakAmount != 0 {
+		t.Fatalf("streak_amount %d, ожидалось 0", created.StreakAmount)
+	}
+	if _, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: 3, StreakAmount: 10, StreakCurrency: "gems"}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("неизвестная валюта должна отклоняться, получено %v", err)
+	}
+	withEmptyCurrency, err := gameStore.CreateTemplate(ctx, TaskTemplate{Title: "Тест", Reward: 5, Days: []int{1}, StreakDays: 3, StreakAmount: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if withEmptyCurrency.StreakCurrency != "bonus" {
+		t.Fatalf("пустая валюта должна нормализоваться в bonus, получено %q", withEmptyCurrency.StreakCurrency)
+	}
+}
+
+// Серия в монетах: родитель выбирает валюту награды — монеты идут в журнал кошелька.
+func TestStreakCoins(t *testing.T) {
+	gameStore := newTestStore(t)
+	ctx := context.Background()
+
+	created, err := gameStore.CreateTemplate(ctx, TaskTemplate{
+		Title: "Заправил постель", Reward: 0, Days: []int{1, 2, 3, 4, 5, 6, 7},
+		SortOrder: 50, Enabled: true, TaskGroup: "morning",
+		StreakDays: 2, StreakAmount: 30, StreakCurrency: "coin",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := map[string]int64{}
+	for _, date := range []string{"2026-12-10", "2026-12-11"} {
+		ids[date] = insertTaskPending(t, gameStore, created.ID, created.Title, created.Reward, date)
+	}
+
+	if outcome := confirmTaskNow(t, gameStore, ids["2026-12-10"]); outcome.StreakAmount != 0 {
+		t.Fatalf("день 1: %+v", outcome)
+	}
+	outcome := confirmTaskNow(t, gameStore, ids["2026-12-11"])
+	if outcome.StreakAmount != 30 || outcome.StreakCurrency != "coin" {
+		t.Fatalf("день 2 (серия 2 дня) должна принести 30 монет: %+v", outcome)
+	}
+
+	balance, err := gameStore.Balance(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if balance != 30 {
+		t.Fatalf("монеты %d, ожидалось 30", balance)
+	}
+
+	// Монетная серия — в журнале кошелька, а не в журнале бонусов.
+	operations, err := gameStore.ListWalletOps(ctx, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(operations) != 1 || operations[0].Kind != "earn" || operations[0].Amount != 30 ||
+		!strings.Contains(operations[0].Basis, "Серия задания «Заправил постель»: 2 дня подряд") {
+		t.Fatalf("журнал монет: %+v", operations)
+	}
+	entries, err := gameStore.ListBonusEntries(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("журнал бонусов не должен пополняться монетной серией: %+v", entries)
 	}
 }

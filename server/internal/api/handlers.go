@@ -256,8 +256,9 @@ func (s *Server) handleConfirmTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	response := map[string]any{"status": store.StatusConfirmed, "awarded": outcome.Confirmed}
-	if outcome.StreakBonus > 0 {
-		response["streak_bonus"] = outcome.StreakBonus
+	if outcome.StreakAmount > 0 {
+		response["streak_amount"] = outcome.StreakAmount
+		response["streak_currency"] = outcome.StreakCurrency
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -336,14 +337,15 @@ func (s *Server) handleParentBonuses(w http.ResponseWriter, r *http.Request) {
 }
 
 type templateRequest struct {
-	Title       string `json:"title"`
-	Reward      int    `json:"reward"`
-	Days        []int  `json:"days"`
-	SortOrder   int    `json:"sort_order"`
-	Enabled     *bool  `json:"enabled"`
-	TaskGroup   string `json:"task_group"`
-	StreakDays  int    `json:"streak_days"`
-	StreakBonus int    `json:"streak_bonus"`
+	Title          string `json:"title"`
+	Reward         int    `json:"reward"`
+	Days           []int  `json:"days"`
+	SortOrder      int    `json:"sort_order"`
+	Enabled        *bool  `json:"enabled"`
+	TaskGroup      string `json:"task_group"`
+	StreakDays     int    `json:"streak_days"`
+	StreakAmount   int    `json:"streak_amount"`
+	StreakCurrency string `json:"streak_currency"`
 }
 
 func (req templateRequest) toTemplate() store.TaskTemplate {
@@ -352,14 +354,15 @@ func (req templateRequest) toTemplate() store.TaskTemplate {
 		enabled = *req.Enabled
 	}
 	return store.TaskTemplate{
-		Title:       req.Title,
-		Reward:      req.Reward,
-		Days:        req.Days,
-		SortOrder:   req.SortOrder,
-		Enabled:     enabled,
-		TaskGroup:   req.TaskGroup,
-		StreakDays:  req.StreakDays,
-		StreakBonus: req.StreakBonus,
+		Title:          req.Title,
+		Reward:         req.Reward,
+		Days:           req.Days,
+		SortOrder:      req.SortOrder,
+		Enabled:        enabled,
+		TaskGroup:      req.TaskGroup,
+		StreakDays:     req.StreakDays,
+		StreakAmount:   req.StreakAmount,
+		StreakCurrency: req.StreakCurrency,
 	}
 }
 

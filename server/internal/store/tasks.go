@@ -28,25 +28,27 @@ type TaskTemplate struct {
 	SortOrder int    `json:"sort_order"`
 	Enabled   bool   `json:"enabled"`
 	TaskGroup string `json:"task_group"`
-	// Бонус за серию: N дней подряд выполнения -> streak_bonus бонусов.
-	// 0 дней — выключено. После выдачи бонуса серия начинается заново.
-	StreakDays  int `json:"streak_days"`
-	StreakBonus int `json:"streak_bonus"`
-	// Дата окончания последней выданной серии; клиенту не отдаётся.
+	// Награда за серию: streak_days дней подряд выполнения -> streak_amount единиц выбранной валюты.
+	// 0 дней — выключено. После выдачи награды серия начинается заново.
+	// StreakCurrency: 'bonus' — бонусы, 'coin' — монеты (на выбор родителя).
+	StreakDays           int    `json:"streak_days"`
+	StreakAmount         int    `json:"streak_amount"`
+	StreakCurrency       string `json:"streak_currency"`
 	streakAwardedThrough string `json:"-"`
 }
 
 // ConfirmOutcome — результат подтверждения задания родителем.
 type ConfirmOutcome struct {
 	// Confirmed — подтверждение выполнено этим вызовом (false — задание уже было подтверждено).
-	CoinsAwarded bool `json:"coins_awarded"`
 	Confirmed    bool `json:"confirmed"`
-	// StreakBonus — бонус за серию, начисленный этим подтверждением (0 — серии нет).
-	StreakBonus int `json:"streak_bonus"`
+	CoinsAwarded bool `json:"coins_awarded"`
+	// Награда за серию, начисленная этим подтверждением (amount 0 — серии нет).
+	StreakAmount   int    `json:"streak_amount"`
+	StreakCurrency string `json:"streak_currency"`
 }
 
 const maxStreakDays = 7
-const maxStreakBonus = 100_000
+const maxStreakAmount = 100_000
 
 type DailyTask struct {
 	ID          int64   `json:"id"`
@@ -232,11 +234,12 @@ func (s *Store) ConfirmTask(ctx context.Context, id int64, now time.Time) (Confi
 		outcome.CoinsAwarded = true
 	}
 
-	streakBonus, err := awardTaskStreak(ctx, tx, templateID, title, taskDate)
+	streakAmount, streakCurrency, err := awardTaskStreak(ctx, tx, templateID, title, taskDate)
 	if err != nil {
 		return ConfirmOutcome{}, err
 	}
-	outcome.StreakBonus = streakBonus
+	outcome.StreakAmount = streakAmount
+	outcome.StreakCurrency = streakCurrency
 
 	if err := tx.Commit(); err != nil {
 		return ConfirmOutcome{}, err
@@ -244,26 +247,28 @@ func (s *Store) ConfirmTask(ctx context.Context, id int64, now time.Time) (Confi
 	return outcome, nil
 }
 
-// awardTaskStreak — начисляет бонус за серию, если подтверждение довело серию до порога.
+// awardTaskStreak — начисляет награду за серию, если подтверждение довело серию до порога.
 // Серия — подряд идущие дни шаблона (по его расписанию): дни, в которые задание не
 // ставится, серию не рвут (у будних заданий выходные «пропускаются»). Подтверждения,
 // идущие не по порядку, не ломают подсчёт: считается весь непрерывный блок дней.
-// После выдачи бонуса серия обнуляется отметкой streak_awarded_through.
-func awardTaskStreak(ctx context.Context, tx *sql.Tx, templateID int64, title, taskDate string) (int, error) {
+// Валюту награды выбирает родитель: 'coin' — монеты (журнал кошелька), иначе бонусы
+// (журнал бонусов). После выдачи серия обнуляется отметкой streak_awarded_through.
+func awardTaskStreak(ctx context.Context, tx *sql.Tx, templateID int64, title, taskDate string) (int, string, error) {
 	var (
-		daysText    string
-		streakDays  int
-		streakBonus int
-		cutoff      string
+		daysText     string
+		streakDays   int
+		streakAmount int
+		currency     string
+		cutoff       string
 	)
 	err := tx.QueryRowContext(ctx,
-		"SELECT days, streak_days, streak_bonus, streak_awarded_through FROM task_templates WHERE id = ?", templateID).
-		Scan(&daysText, &streakDays, &streakBonus, &cutoff)
+		"SELECT days, streak_days, streak_amount, streak_currency, streak_awarded_through FROM task_templates WHERE id = ?", templateID).
+		Scan(&daysText, &streakDays, &streakAmount, &currency, &cutoff)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if streakDays <= 0 || taskDate <= cutoff {
-		return 0, nil
+		return 0, "", nil
 	}
 
 	daysSet := make(map[int]bool, 7)
@@ -276,19 +281,19 @@ func awardTaskStreak(ctx context.Context, tx *sql.Tx, templateID int64, title, t
 		 WHERE template_id = ? AND status = 'confirmed' AND task_date > ? AND task_date >= date(?, '-30 days')`,
 		templateID, cutoff, taskDate)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	defer rows.Close()
 	confirmedDates := make(map[string]bool)
 	for rows.Next() {
 		var date string
 		if err := rows.Scan(&date); err != nil {
-			return 0, err
+			return 0, "", err
 		}
 		confirmedDates[date] = true
 	}
 	if err := rows.Err(); err != nil {
-		return 0, err
+		return 0, "", err
 	}
 
 	// Непрерывный блок дней шаблона, содержащий taskDate.
@@ -313,29 +318,37 @@ func awardTaskStreak(ctx context.Context, tx *sql.Tx, templateID int64, title, t
 	}
 
 	if len(block) < streakDays {
-		return 0, nil
+		return 0, "", nil
 	}
 	endDate := block[len(block)-1]
-	result, err := tx.ExecContext(ctx,
-		`INSERT OR IGNORE INTO bonus_ledger (kind, amount, basis, op_id) VALUES ('earn', ?, ?, ?)`,
-		streakBonus,
-		fmt.Sprintf("Серия задания «%s»: %d %s подряд", title, streakDays, daysWord(streakDays)),
-		fmt.Sprintf("streak-%d-%s", templateID, endDate))
+	basis := fmt.Sprintf("Серия задания «%s»: %d %s подряд", title, streakDays, daysWord(streakDays))
+	opID := fmt.Sprintf("streak-%d-%s", templateID, endDate)
+	// Валюту выбирает родитель: монеты — в журнал кошелька, бонусы — в журнал бонусов.
+	var result sql.Result
+	if currency == "coin" {
+		result, err = tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO wallet_operations (kind, amount, basis, op_id) VALUES ('earn', ?, ?, ?)`,
+			streakAmount, basis, opID)
+	} else {
+		result, err = tx.ExecContext(ctx,
+			`INSERT OR IGNORE INTO bonus_ledger (kind, amount, basis, op_id) VALUES ('earn', ?, ?, ?)`,
+			streakAmount, basis, opID)
+	}
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	awarded, err := result.RowsAffected()
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if awarded == 0 {
-		return 0, nil
+		return 0, "", nil
 	}
 	if _, err := tx.ExecContext(ctx,
 		"UPDATE task_templates SET streak_awarded_through = ? WHERE id = ?", endDate, templateID); err != nil {
-		return 0, err
+		return 0, "", err
 	}
-	return streakBonus, nil
+	return streakAmount, currency, nil
 }
 
 // daysWord — склонение слова «день»: 1 день, 2 дня, 5 дней.
@@ -414,7 +427,7 @@ func (s *Store) RejectTask(ctx context.Context, id int64, comment string) error 
 }
 
 func (s *Store) ListTemplates(ctx context.Context) ([]TaskTemplate, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, title, reward, days, sort_order, enabled, task_group, streak_days, streak_bonus, streak_awarded_through FROM task_templates ORDER BY sort_order, id`)
+	rows, err := s.db.QueryContext(ctx, `SELECT id, title, reward, days, sort_order, enabled, task_group, streak_days, streak_amount, streak_currency, streak_awarded_through FROM task_templates ORDER BY sort_order, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -427,7 +440,7 @@ func (s *Store) ListTemplates(ctx context.Context) ([]TaskTemplate, error) {
 			daysText string
 			enabled  int
 		)
-		if err := rows.Scan(&template.ID, &template.Title, &template.Reward, &daysText, &template.SortOrder, &enabled, &template.TaskGroup, &template.StreakDays, &template.StreakBonus, &template.streakAwardedThrough); err != nil {
+		if err := rows.Scan(&template.ID, &template.Title, &template.Reward, &daysText, &template.SortOrder, &enabled, &template.TaskGroup, &template.StreakDays, &template.StreakAmount, &template.StreakCurrency, &template.streakAwardedThrough); err != nil {
 			return nil, err
 		}
 		template.Days = parseDays(daysText)
@@ -442,8 +455,8 @@ func (s *Store) CreateTemplate(ctx context.Context, template TaskTemplate) (Task
 		return TaskTemplate{}, err
 	}
 	result, err := s.db.ExecContext(ctx,
-		`INSERT INTO task_templates (title, reward, days, sort_order, enabled, task_group, streak_days, streak_bonus) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		template.Title, template.Reward, formatDays(template.Days), template.SortOrder, boolToInt(template.Enabled), template.TaskGroup, template.StreakDays, template.StreakBonus)
+		`INSERT INTO task_templates (title, reward, days, sort_order, enabled, task_group, streak_days, streak_amount, streak_currency) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		template.Title, template.Reward, formatDays(template.Days), template.SortOrder, boolToInt(template.Enabled), template.TaskGroup, template.StreakDays, template.StreakAmount, template.StreakCurrency)
 	if err != nil {
 		return TaskTemplate{}, err
 	}
@@ -463,25 +476,26 @@ func (s *Store) UpdateTemplate(ctx context.Context, id int64, template TaskTempl
 	// Если настройки серии изменились — сбрасываем отметку выданной серии:
 	// счётчик начинается заново по новой конфигурации.
 	var (
-		oldDays  int
-		oldBonus int
-		cutoff   string
+		oldDays     int
+		oldAmount   int
+		oldCurrency string
+		cutoff      string
 	)
 	err := s.db.QueryRowContext(ctx,
-		"SELECT streak_days, streak_bonus, streak_awarded_through FROM task_templates WHERE id = ?", id).
-		Scan(&oldDays, &oldBonus, &cutoff)
+		"SELECT streak_days, streak_amount, streak_currency, streak_awarded_through FROM task_templates WHERE id = ?", id).
+		Scan(&oldDays, &oldAmount, &oldCurrency, &cutoff)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ErrNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if oldDays != template.StreakDays || oldBonus != template.StreakBonus {
+	if oldDays != template.StreakDays || oldAmount != template.StreakAmount || oldCurrency != template.StreakCurrency {
 		cutoff = ""
 	}
 	result, err := s.db.ExecContext(ctx,
-		`UPDATE task_templates SET title = ?, reward = ?, days = ?, sort_order = ?, enabled = ?, task_group = ?, streak_days = ?, streak_bonus = ?, streak_awarded_through = ? WHERE id = ?`,
-		template.Title, template.Reward, formatDays(template.Days), template.SortOrder, boolToInt(template.Enabled), template.TaskGroup, template.StreakDays, template.StreakBonus, cutoff, id)
+		`UPDATE task_templates SET title = ?, reward = ?, days = ?, sort_order = ?, enabled = ?, task_group = ?, streak_days = ?, streak_amount = ?, streak_currency = ?, streak_awarded_through = ? WHERE id = ?`,
+		template.Title, template.Reward, formatDays(template.Days), template.SortOrder, boolToInt(template.Enabled), template.TaskGroup, template.StreakDays, template.StreakAmount, template.StreakCurrency, cutoff, id)
 	if err != nil {
 		return err
 	}
@@ -524,11 +538,18 @@ func validateTemplate(template *TaskTemplate) error {
 		return fmt.Errorf("%w: дней подряд для серии должно быть от 0 до %d", ErrInvalidInput, maxStreakDays)
 	}
 	if template.StreakDays > 0 {
-		if template.StreakBonus < 1 || template.StreakBonus > maxStreakBonus {
-			return fmt.Errorf("%w: бонус за серию — целое от 1 до %d", ErrInvalidInput, maxStreakBonus)
+		if template.StreakAmount < 1 || template.StreakAmount > maxStreakAmount {
+			return fmt.Errorf("%w: награда за серию — целое от 1 до %d", ErrInvalidInput, maxStreakAmount)
 		}
 	} else {
-		template.StreakBonus = 0
+		template.StreakAmount = 0
+	}
+	switch template.StreakCurrency {
+	case "", "bonus":
+		template.StreakCurrency = "bonus"
+	case "coin":
+	default:
+		return fmt.Errorf("%w: валюта награды за серию должна быть bonus или coin", ErrInvalidInput)
 	}
 	template.Title = title
 	return nil

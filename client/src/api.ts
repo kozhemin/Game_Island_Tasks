@@ -20,9 +20,11 @@ export interface TaskTemplate {
   sort_order: number;
   enabled: boolean;
   task_group: string;
-  /** Бонус за серию: streak_days дней подряд выполнения → streak_bonus бонусов. 0 дней — выключено. */
+  /** Награда за серию: streak_days дней подряд выполнения → streak_amount единиц выбранной валюты. 0 дней — выключено. */
   streak_days: number;
-  streak_bonus: number;
+  streak_amount: number;
+  /** Валюта награды за серию: бонусы или монеты — на выбор родителя. */
+  streak_currency: string;
 }
 
 export interface WalletOp {
@@ -184,8 +186,9 @@ export interface RewardInput {
 export interface ConfirmResult {
   status: string;
   awarded: boolean;
-  /** Бонус за серию, начисленный этим подтверждением (отсутствует, если серии нет). */
-  streak_bonus?: number;
+  /** Награда за серию, начисленная этим подтверждением (отсутствует, если серии нет). */
+  streak_amount?: number;
+  streak_currency?: string;
 }
 
 export interface DevStatus {

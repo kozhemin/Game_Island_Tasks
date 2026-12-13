@@ -136,11 +136,11 @@ func TestTemplateStreakViaAPI(t *testing.T) {
 
 	response := postJSON(t, parent, testServer.URL+"/api/parent/templates", map[string]any{
 		"title": "Серия-тест", "reward": 5, "days": []int{7}, "sort_order": 1,
-		"enabled": true, "task_group": "morning", "streak_days": 3, "streak_bonus": 40,
+		"enabled": true, "task_group": "morning", "streak_days": 3, "streak_amount": 40, "streak_currency": "bonus",
 	})
 	requireStatus(t, response, http.StatusCreated)
 	created := decodeBody[map[string]any](t, response)
-	if created["streak_days"] != float64(3) || created["streak_bonus"] != float64(40) {
+	if created["streak_days"] != float64(3) || created["streak_amount"] != float64(40) || created["streak_currency"] != "bonus" {
 		t.Fatalf("созданный шаблон: %+v", created)
 	}
 
@@ -150,7 +150,7 @@ func TestTemplateStreakViaAPI(t *testing.T) {
 		if template["title"] != "Серия-тест" {
 			continue
 		}
-		if template["streak_days"] != float64(3) || template["streak_bonus"] != float64(40) {
+		if template["streak_days"] != float64(3) || template["streak_amount"] != float64(40) || template["streak_currency"] != "bonus" {
 			t.Fatalf("шаблон из списка: %+v", template)
 		}
 		return
