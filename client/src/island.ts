@@ -102,11 +102,14 @@ type HeroActionKind = "sit" | "rest" | "wave" | "play";
 const HERO_INTERACTIONS: Record<string, { action: HeroActionKind; offsetY: number; duration: number }> = {
   bench: { action: "sit", offsetY: 30, duration: 4200 },
   hammock: { action: "rest", offsetY: 26, duration: 5200 },
-  house: { action: "wave", offsetY: 34, duration: 2400 },
-  icehut: { action: "wave", offsetY: 34, duration: 2400 },
-  hut: { action: "wave", offsetY: 34, duration: 2400 },
+  // Дом, хижина и ледяной домик: герой приседает рядом (как у лавки).
+  house: { action: "sit", offsetY: 34, duration: 2400 },
+  icehut: { action: "sit", offsetY: 34, duration: 2400 },
+  hut: { action: "sit", offsetY: 34, duration: 2400 },
+  // Животные (в том числе с будущих локаций): герой играет с ними и «гладит» — появляются сердечки.
   cat: { action: "play", offsetY: 32, duration: 2800 },
   dog: { action: "play", offsetY: 32, duration: 2800 },
+  snowman: { action: "play", offsetY: 32, duration: 2800 },
   penguin: { action: "play", offsetY: 32, duration: 2800 },
   walrus: { action: "play", offsetY: 32, duration: 2800 },
 };
@@ -154,7 +157,10 @@ class IslandScene extends Phaser.Scene {
   private heroLegR?: Phaser.GameObjects.Graphics;
   private heroNameText?: Phaser.GameObjects.Text;
   private heroPose: HeroPose = "off";
-  private heroGroundPos: { x: number; y: number } | null = null;
+  /** Целевая точка героя в нормализованных координатах — позиция пересчитывается под текущий размер сцены. */
+  private heroNorm: { fx: number; fy: number } | null = null;
+  /** Активный твин шагов; update() использует его, чтобы ловить «замер» героя. */
+  private heroMoveTween?: Phaser.Tweens.Tween;
   private heroPlanSlot: number | null = null;
   private heroPlanKind: string | null = null;
   private heroLastAnchorSlot: number | null = null;
@@ -190,6 +196,30 @@ class IslandScene extends Phaser.Scene {
     if (!this.readOnly && this.extra.hero) this.initHero(this.extra.hero);
     if (!this.readOnly && this.extra.boat) this.initBoat();
     if (this.extra.fadeIn) this.playFadeIn();
+  }
+
+  /**
+   * Watchdog цикла действий героя. Если герой «завис» — твин шагов прерван, а новый план
+   * не поставлен (или таймер действия пропал) — на следующем же кадре продолжаем цикл.
+   * Это страховка от непредсказуемых замеров после ресайзов и прерванных анимаций.
+   */
+  update(): void {
+    if (!this.heroRoot || this.voyaging || this.heroPose === "off") return;
+    if (this.heroPose === "walk") {
+      if (!this.heroMoveTween?.isActive() && this.heroTimers.length === 0) {
+        this.setPoseIdle(true);
+        this.scheduleHeroNext(600);
+      }
+    } else if (this.heroPose === "idle") {
+      if (this.heroTimers.length === 0) {
+        this.scheduleHeroNext(1200);
+      }
+    } else {
+      // sit / rest / play: у каждого действия есть таймер завершения
+      if (this.heroTimers.length === 0) {
+        this.finishActionAndRest();
+      }
+    }
   }
 
   applyState(items: ChildItem[], selectedItemId: number | null): void {
@@ -235,7 +265,7 @@ class IslandScene extends Phaser.Scene {
       slotObject.container.setPosition(position.x, position.y);
       slotObject.zone.setPosition(position.x, position.y);
     });
-    if (this.heroRoot && !this.voyaging) this.snapHeroToRing();
+    if (this.heroRoot && !this.voyaging) this.repositionHeroForLayout();
     if (this.boatContainer && this.extra.boat && !this.voyaging) {
       this.destroyBoat();
       this.initBoat();
@@ -554,7 +584,8 @@ class IslandScene extends Phaser.Scene {
   private initHero(hero: IslandHeroOptions): void {
     const variant = heroVariant(hero.appearance);
     this.heroRoot = this.add.container(0, 0);
-    this.heroRoot.setDepth(4);
+    // Выше мест и предметов (depth 5) и лодки (6), чтобы герой не прятался за инвентарём.
+    this.heroRoot.setDepth(7);
 
     this.heroFlip = this.add.container(0, 0);
     this.heroLegL = this.add.graphics();
@@ -580,8 +611,9 @@ class IslandScene extends Phaser.Scene {
     this.heroRoot.add(this.heroNameText);
 
     const start = HERO_RING[5];
-    this.heroGroundPos = this.normToPoint(start.fx, start.fy);
-    this.heroRoot.setPosition(this.heroGroundPos.x, this.heroGroundPos.y);
+    this.heroNorm = { fx: start.fx, fy: start.fy };
+    const startPixel = this.normToPoint(start.fx, start.fy);
+    this.heroRoot.setPosition(startPixel.x, startPixel.y);
     this.applyHeroScale();
     this.heroPose = "idle";
     this.startBreathing();
@@ -599,7 +631,14 @@ class IslandScene extends Phaser.Scene {
   private scheduleHeroNext(delayMs: number): void {
     this.clearHeroTimers();
     if (this.voyaging || this.heroPose === "off") return;
-    this.heroTimers.push(this.time.delayedCall(delayMs, () => this.pickHeroAction()));
+    // Таймер удаляет себя из списка после срабатывания: heroTimers всегда отражают
+    // только актуальные отложенные действия (это проверяет watchdog в update()).
+    const timer = this.time.delayedCall(delayMs, () => {
+      const index = this.heroTimers.indexOf(timer);
+      if (index >= 0) this.heroTimers.splice(index, 1);
+      this.pickHeroAction();
+    });
+    this.heroTimers.push(timer);
   }
 
   private clearHeroTimers(): void {
@@ -661,7 +700,7 @@ class IslandScene extends Phaser.Scene {
   private walkTo(fx: number, fy: number, onArrive: () => void): void {
     if (!this.heroRoot) return;
     const target = this.normToPoint(fx, fy);
-    this.heroGroundPos = target;
+    this.heroNorm = { fx, fy };
     const dirX = target.x >= this.heroRoot.x ? 1 : -1;
     this.heroFlip?.setScale(dirX, 1);
     this.resetLegSwing();
@@ -672,7 +711,14 @@ class IslandScene extends Phaser.Scene {
     }
     const distance = Phaser.Math.Distance.Between(this.heroRoot.x, this.heroRoot.y, target.x, target.y);
     const duration = Math.max(500, (distance / (75 * this.itemScale)) * 1000);
-    this.tweens.add({ targets: this.heroRoot, x: target.x, y: target.y, duration, ease: "Sine.inOut", onComplete: onArrive });
+    this.heroMoveTween = this.tweens.add({
+      targets: this.heroRoot,
+      x: target.x,
+      y: target.y,
+      duration,
+      ease: "Sine.inOut",
+      onComplete: onArrive,
+    });
   }
 
   private performHeroAction(anchor: { slot: number; kind: string; action: HeroActionKind; duration: number }): void {
@@ -737,6 +783,8 @@ class IslandScene extends Phaser.Scene {
       ease: "Sine.inOut",
       onComplete: () => this.finishActionAndRest(),
     });
+    // Страховка: если твин прервёт, действие всё равно завершится по таймеру.
+    this.heroTimers.push(this.time.delayedCall(duration + 400, () => this.finishActionAndRest()));
   }
 
   private playWithAnimal(duration: number): void {
@@ -750,7 +798,32 @@ class IslandScene extends Phaser.Scene {
       repeat: hops * 2 - 1,
       ease: "Sine.out",
     });
+    // Сердечки над героем — «он гладит животное».
+    const hearts = Math.max(1, Math.round(duration / 900));
+    for (let i = 0; i < hearts; i += 1) {
+      this.time.delayedCall(350 + i * 850, () => this.spawnHeart());
+    }
     this.heroTimers.push(this.time.delayedCall(duration, () => this.finishActionAndRest()));
+  }
+
+  private spawnHeart(): void {
+    if (!this.heroRoot || this.voyaging) return;
+    const heart = this.add
+      .text(this.heroRoot.x + Phaser.Math.Between(-8, 8), this.heroRoot.y - 44 * this.itemScale, "❤", {
+        fontFamily: "system-ui, sans-serif",
+        fontSize: `${Math.round(15 * this.itemScale)}px`,
+        color: "#ff6b9d",
+      })
+      .setOrigin(0.5)
+      .setDepth(15);
+    this.tweens.add({
+      targets: heart,
+      y: heart.y - 24 * this.itemScale,
+      alpha: { from: 1, to: 0 },
+      duration: 900,
+      ease: "Sine.out",
+      onComplete: () => heart.destroy(),
+    });
   }
 
   private finishActionAndRest(): void {
@@ -762,8 +835,9 @@ class IslandScene extends Phaser.Scene {
   private setPoseIdle(snap: boolean): void {
     this.heroPose = "idle";
     this.clearHeroAnimation();
-    if (snap && this.heroRoot && this.heroGroundPos) {
-      this.heroRoot.setPosition(this.heroGroundPos.x, this.heroGroundPos.y);
+    if (snap && this.heroRoot && this.heroNorm) {
+      const pixel = this.normToPoint(this.heroNorm.fx, this.heroNorm.fy);
+      this.heroRoot.setPosition(pixel.x, pixel.y);
     }
     this.heroNameText?.setVisible(true);
     this.startBreathing();
@@ -789,6 +863,7 @@ class IslandScene extends Phaser.Scene {
       this.tweens.killTweensOf(this.heroRoot);
       this.heroRoot.rotation = 0;
     }
+    this.heroMoveTween = undefined;
   }
 
   private startBreathing(): void {
@@ -817,31 +892,31 @@ class IslandScene extends Phaser.Scene {
     if (still) return;
     this.heroPlanSlot = null;
     this.heroPlanKind = null;
-    this.heroGroundPos = { x: this.heroRoot.x, y: this.heroRoot.y };
+    this.heroNorm = this.pointToNorm(this.heroRoot.x, this.heroRoot.y);
     this.setPoseIdle(false);
     this.scheduleHeroNext(600);
   }
 
-  private snapHeroToRing(): void {
-    if (!this.heroRoot) return;
-    this.clearHeroTimers();
-    let best = HERO_RING[0];
-    let bestDistance = Number.POSITIVE_INFINITY;
-    for (const point of HERO_RING) {
-      const pixel = this.normToPoint(point.fx, point.fy);
-      const distance = Phaser.Math.Distance.Between(this.heroRoot.x, this.heroRoot.y, pixel.x, pixel.y);
-      if (distance < bestDistance) {
-        bestDistance = distance;
-        best = point;
-      }
-    }
-    this.heroGroundPos = this.normToPoint(best.fx, best.fy);
-    this.heroRoot.setPosition(this.heroGroundPos.x, this.heroGroundPos.y);
-    this.heroPlanSlot = null;
-    this.heroPlanKind = null;
+  /**
+   * Мягко пересчитывает позицию и масштаб героя под новую раскладку (ресайз, поворот экрана).
+   * Цикл действий героя НЕ прерываем: на iPad прокрутка страницы вызывает серию ресайзов,
+   * и при отмене таймера каждый раз герой выглядел бы «замёршим».
+   */
+  private repositionHeroForLayout(): void {
+    if (!this.heroRoot || !this.heroNorm) return;
     this.applyHeroScale();
-    this.setPoseIdle(true);
-    this.scheduleHeroNext(1000);
+    const busy = this.heroPose !== "idle" || this.heroMoveTween?.isActive();
+    if (busy) return;
+    const pixel = this.normToPoint(this.heroNorm.fx, this.heroNorm.fy);
+    this.heroRoot.setPosition(pixel.x, pixel.y);
+  }
+
+  /** Пиксельные координаты обратно в нормализованные (нужно, чтобы цель не зависела от размера сцены). */
+  private pointToNorm(x: number, y: number): { fx: number; fy: number } {
+    const w = this.scale.width;
+    const h = this.scale.height;
+    if (w <= 0 || h <= 0) return this.heroNorm ?? { fx: 0, fy: 0 };
+    return { fx: (x - w / 2) / (w * 0.44), fy: (y - h * 0.5) / (h * 0.42) };
   }
 
   // ===== Лодка и переходы между островами =====
