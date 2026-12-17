@@ -3,7 +3,7 @@
 # в ghcr.io/kozhemin/island; Supervisor скачивает тег, равный `version`.
 # При смене version сначала должен собраться образ с этим тегом (см. HOME_ASSISTANT.md).
 name: "Остров дел"
-version: "1.2.0"
+version: "1.3.0"
 slug: island
 description: "Семейная игра для ребёнка: ежедневные задания, монеты, магазин и свой остров"
 url: "https://github.com/kozhemin/Game_Island_Tasks/tree/master/island"
