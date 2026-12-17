@@ -757,6 +757,99 @@ button {
   min-width: 140px;
 }
 
+/* === История родителя: свод по дням, период, монеты ребёнка === */
+
+.hist-period {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 4px 0 14px;
+}
+
+.hist-period-label {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.hist-period .btn {
+  min-height: 44px;
+  padding: 8px 16px;
+  font-size: 15px;
+}
+
+.hist-period-form {
+  margin-bottom: 14px;
+}
+
+.hist-period-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.hist-day {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+
+.hist-day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid rgba(34, 58, 84, 0.1);
+  padding-bottom: 8px;
+}
+
+.hist-day-title {
+  font-weight: 700;
+}
+
+.hist-day-sum {
+  font-weight: 800;
+  color: var(--success-deep);
+  white-space: nowrap;
+}
+
+.hist-task {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.hist-task .task-title {
+  font-size: 16px;
+}
+
+.hist-points {
+  font-weight: 700;
+  color: var(--success-deep);
+  white-space: nowrap;
+}
+
+.hist-event {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.hist-event .hist-amount {
+  min-width: 40px;
+  font-size: 14px;
+}
+
+.hist-event .hist-basis {
+  min-width: 0;
+}
+
+/* Приглушённая подпись: используется также статусом импорта бэкапа в настройках. */
 .hist-note {
   color: var(--ink-soft);
   font-size: 14px;
@@ -795,6 +888,18 @@ button {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* Фильтр вкладки «Шаблоны»: по умолчанию показаны только включённые. */
+.tpl-filter {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 2px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+  user-select: none;
 }
 
 .tpl-card.tpl-disabled {
@@ -1416,6 +1521,11 @@ textarea.input {
 
 .bonus-stat.highlight .bonus-stat-value {
   color: var(--success-deep);
+}
+
+/* Свод монет ребёнка в истории: три колонки вместо четырёх бонусных. */
+.coin-stats {
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .progress-track {

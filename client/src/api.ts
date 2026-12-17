@@ -40,6 +40,10 @@ export interface WalletOp {
 
 export interface Wallet {
   balance: number;
+  /** Сколько монет ребёнок всего заработал по журналу операций. */
+  coins_earned: number;
+  /** Сколько монет ребёнок всего потратил по журналу операций. */
+  coins_spent: number;
   bonus: number;
   bonus_earned: number;
   bonus_spent: number;
@@ -217,6 +221,19 @@ export interface Me {
   login: string;
 }
 
+/** Движение монет в истории родителя с датой отнесения ко дню по времени семьи. */
+export interface HistoryOperation extends WalletOp {
+  date: string;
+}
+
+/** История родительского кабинета за период: задания + движения монет без привязки к заданиям. */
+export interface HistoryResponse {
+  from: string;
+  to: string;
+  tasks: DailyTask[];
+  operations: HistoryOperation[];
+}
+
 export class ApiError extends Error {
   status: number;
 
@@ -302,7 +319,11 @@ export const api = {
 
   pendingTasks: () => request<DailyTask[]>("/api/parent/tasks/pending"),
 
-  history: () => request<DailyTask[]>("/api/parent/history"),
+  /** История за период; без аргументов сервер вернёт текущую календарную неделю (с понедельника по сегодня). */
+  history: (from?: string, to?: string) => {
+    const query = from && to ? `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}` : "";
+    return request<HistoryResponse>(`/api/parent/history${query}`);
+  },
 
   confirmTask: (id: number) => request<ConfirmResult>(`/api/parent/tasks/${id}/confirm`, { method: "POST" }),
 

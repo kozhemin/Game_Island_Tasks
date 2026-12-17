@@ -7,7 +7,9 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"island/internal/auth"
 	"island/internal/store"
@@ -152,14 +154,31 @@ type taskJSON struct {
 	Reward  int    `json:"reward"`
 	Status  string `json:"status"`
 	Comment string `json:"comment"`
+	Date    string `json:"date"`
 }
 
 type walletJSON struct {
-	Balance    int `json:"balance"`
-	Operations []struct {
+	Balance     int `json:"balance"`
+	CoinsEarned int `json:"coins_earned"`
+	CoinsSpent  int `json:"coins_spent"`
+	Operations  []struct {
 		Kind   string `json:"kind"`
 		Amount int    `json:"amount"`
 	} `json:"operations"`
+}
+
+type historyOperationJSON struct {
+	Kind   string `json:"kind"`
+	Amount int    `json:"amount"`
+	Basis  string `json:"basis"`
+	Date   string `json:"date"`
+}
+
+type historyJSON struct {
+	From       string                 `json:"from"`
+	To         string                 `json:"to"`
+	Tasks      []taskJSON             `json:"tasks"`
+	Operations []historyOperationJSON `json:"operations"`
 }
 
 type islandJSON struct {
@@ -342,6 +361,28 @@ func TestFullLoopOverHTTP(t *testing.T) {
 	if earnings != 1 {
 		t.Fatalf("начислений %d, ожидалось 1", earnings)
 	}
+	if wallet.CoinsEarned != 7 || wallet.CoinsSpent != 0 {
+		t.Fatalf("всего заработано %d, потрачено %d — ожидалось 7 и 0", wallet.CoinsEarned, wallet.CoinsSpent)
+	}
+
+	// История связывает задание и выполнение: начисление за задание не дублируется в движениях монет.
+	response = getJSON(t, parent, testServer.URL+"/api/parent/history")
+	requireStatus(t, response, http.StatusOK)
+	history := decodeBody[historyJSON](t, response)
+	var found bool
+	for _, task := range history.Tasks {
+		if task.ID == exerciseID && task.Status == "confirmed" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("подтверждённое задание «Зарядка» не найдено в истории")
+	}
+	for _, operation := range history.Operations {
+		if strings.HasPrefix(operation.Basis, "Задание") {
+			t.Fatalf("награда за задание продублирована в движениях монет: %+v", operation)
+		}
+	}
 
 	response = postJSON(t, child, testServer.URL+"/api/shop/purchase", map[string]any{"catalog_item_id": 1, "op_id": "http-op-1"})
 	requireStatus(t, response, http.StatusBadRequest)
@@ -397,6 +438,70 @@ func TestFullLoopOverHTTP(t *testing.T) {
 	wallet = decodeBody[walletJSON](t, response)
 	if wallet.Balance != 12 {
 		t.Fatalf("баланс %d, ожидалось 12", wallet.Balance)
+	}
+	if wallet.CoinsEarned != 12 || wallet.CoinsSpent != 0 {
+		t.Fatalf("всего заработано %d, потрачено %d — ожидалось 12 и 0", wallet.CoinsEarned, wallet.CoinsSpent)
+	}
+}
+
+func TestParentHistoryPeriod(t *testing.T) {
+	testServer := newTestServer(t)
+	parent := login(t, testServer, "parent", "p1")
+	child := login(t, testServer, "child", "c1")
+
+	response := getJSON(t, child, testServer.URL+"/api/parent/history")
+	requireStatus(t, response, http.StatusForbidden)
+
+	// Задания на сегодня создаются лениво — без этого запроса история была бы пуста.
+	response = getJSON(t, child, testServer.URL+"/api/tasks/today")
+	requireStatus(t, response, http.StatusOK)
+
+	location, err := time.LoadLocation("Europe/Moscow")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().In(location)
+	today := now.Format("2006-01-02")
+	// Начало текущей календарной недели — понедельник.
+	weekStart := now.AddDate(0, 0, -((int(now.Weekday()) + 6) % 7)).Format("2006-01-02")
+	yesterday := now.AddDate(0, 0, -1).Format("2006-01-02")
+	twoDaysAgo := now.AddDate(0, 0, -2).Format("2006-01-02")
+
+	// По умолчанию — текущая календарная неделя: с понедельника по сегодня.
+	response = getJSON(t, parent, testServer.URL+"/api/parent/history")
+	requireStatus(t, response, http.StatusOK)
+	history := decodeBody[historyJSON](t, response)
+	if history.From != weekStart || history.To != today {
+		t.Fatalf("период по умолчанию %s…%s, ожидалось %s…%s", history.From, history.To, weekStart, today)
+	}
+	if len(history.Tasks) == 0 {
+		t.Fatal("за текущую неделю не оказалось заданий")
+	}
+	for _, task := range history.Tasks {
+		if task.Date < history.From || task.Date > history.To {
+			t.Fatalf("задание от %s вне периода %s…%s", task.Date, history.From, history.To)
+		}
+	}
+
+	// Явный период в прошлом: задач ещё не было.
+	response = getJSON(t, parent, fmt.Sprintf("%s/api/parent/history?from=%s&to=%s", testServer.URL, twoDaysAgo, yesterday))
+	requireStatus(t, response, http.StatusOK)
+	history = decodeBody[historyJSON](t, response)
+	if len(history.Tasks) != 0 || history.From != twoDaysAgo || history.To != yesterday {
+		t.Fatalf("прошедший период: %+v", history)
+	}
+
+	// Невалидные периоды отклоняются.
+	invalidQueries := []string{
+		"from=" + today,        // только одна дата
+		"to=" + today,          // только одна дата
+		"from=abc&to=" + today, // неверный формат
+		fmt.Sprintf("from=%s&to=%s", today, yesterday), // начало позже конца
+		"from=2020-01-01&to=" + today,                  // длиннее года
+	}
+	for _, query := range invalidQueries {
+		response = getJSON(t, parent, testServer.URL+"/api/parent/history?"+query)
+		requireStatus(t, response, http.StatusBadRequest)
 	}
 }
 

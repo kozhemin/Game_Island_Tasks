@@ -1242,3 +1242,129 @@ func TestStreakCoins(t *testing.T) {
 		t.Fatalf("журнал бонусов не должен пополняться монетной серией: %+v", entries)
 	}
 }
+
+// ===== История за период и свод монет =====
+
+func TestTaskWeekRangeIsCalendarWeek(t *testing.T) {
+	// Четверг 17 декабря 2026, поздний вечер UTC — по времени семьи уже пятница 18-го.
+	fridayLate := time.Date(2026, 12, 17, 23, 30, 0, 0, time.UTC)
+	from, to := TaskWeekRange(fridayLate)
+	if from != "2026-12-14" || to != "2026-12-18" {
+		t.Fatalf("период %s…%s, ожидалось пн 2026-12-14 … пт 2026-12-18", from, to)
+	}
+
+	// Воскресенье — полная календарная неделя: понедельник–сегодня.
+	sunday := time.Date(2026, 12, 13, 12, 0, 0, 0, familyLocation)
+	from, to = TaskWeekRange(sunday)
+	if from != "2026-12-07" || to != "2026-12-13" {
+		t.Fatalf("период %s…%s, ожидалось пн 2026-12-07 … вс 2026-12-13", from, to)
+	}
+
+	// Понедельник — неделя только началась, период из одного дня.
+	monday := time.Date(2026, 12, 14, 8, 0, 0, 0, familyLocation)
+	from, to = TaskWeekRange(monday)
+	if from != "2026-12-14" || to != "2026-12-14" {
+		t.Fatalf("период %s…%s, ожидалось пн 2026-12-14 … пн 2026-12-14", from, to)
+	}
+}
+
+func TestListTasksBetween(t *testing.T) {
+	gameStore := newTestStore(t)
+	ctx := context.Background()
+
+	created, err := gameStore.CreateTemplate(ctx, TaskTemplate{
+		Title: "Заправил постель", Reward: 5, Days: []int{1, 2, 3, 4, 5, 6, 7},
+		SortOrder: 60, Enabled: true, TaskGroup: "morning",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, date := range []string{"2026-12-09", "2026-12-10", "2026-12-13", "2026-12-15", "2026-12-16", "2026-12-17"} {
+		insertTaskPending(t, gameStore, created.ID, created.Title, created.Reward, date)
+	}
+
+	// Границы периода включительны: 10-е и 16-е входят, 09-е и 17-е — нет.
+	tasks, err := gameStore.ListTasksBetween(ctx, "2026-12-10", "2026-12-16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 4 {
+		t.Fatalf("задание за период %d, ожидалось 4", len(tasks))
+	}
+	expected := []string{"2026-12-10", "2026-12-13", "2026-12-15", "2026-12-16"}
+	for i, task := range tasks {
+		if task.Date != expected[i] {
+			t.Fatalf("задание #%d: дата %s, ожидалось %s", i, task.Date, expected[i])
+		}
+	}
+
+	// Период задним числом (начало позже конца) не возвращает заданий.
+	tasks, err = gameStore.ListTasksBetween(ctx, "2026-12-16", "2026-12-10")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 0 {
+		t.Fatalf("задать перевернутый период должен пустой список, получено %d", len(tasks))
+	}
+}
+
+func insertWalletOpRaw(t *testing.T, gameStore *Store, kind string, amount int, basis string, opID any, createdAt string) {
+	t.Helper()
+	if _, err := gameStore.db.Exec(
+		`INSERT INTO wallet_operations (kind, amount, basis, op_id, created_at) VALUES (?, ?, ?, ?, ?)`,
+		kind, amount, basis, opID, createdAt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWalletTotals(t *testing.T) {
+	gameStore := newTestStore(t)
+	ctx := context.Background()
+
+	giveCoins(t, gameStore, 12)
+	insertWalletOpRaw(t, gameStore, "spend", 5, "Покупка «Пальма»", nil, "2026-12-10 09:00:00")
+
+	earned, spent, err := gameStore.WalletTotals(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if earned != 12 || spent != 5 {
+		t.Fatalf("заработано %d / потрачено %d, ожидалось 12 / 5", earned, spent)
+	}
+	balance, err := gameStore.Balance(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if balance != 7 {
+		t.Fatalf("баланс %d, ожидалось 7", balance)
+	}
+}
+
+func TestWalletOpsBetweenAttributesByLocalDate(t *testing.T) {
+	gameStore := newTestStore(t)
+	ctx := context.Background()
+
+	// Начисления за задания исключаются: в истории они показаны строками заданий.
+	insertWalletOpRaw(t, gameStore, "earn", 5, "Задание «Умылся» выполнено", "task-42", "2026-12-15 10:00:00")
+	// Покупка без op_id — попадает в историю.
+	insertWalletOpRaw(t, gameStore, "spend", 50, "Покупка «Пальма»", nil, "2026-12-15 10:05:00")
+	// Серия в 21:30 UTC — уже следующие сутки по времени семьи: относится к 16 декабря.
+	insertWalletOpRaw(t, gameStore, "earn", 30, "Серия задания «Заправил постель»: 3 дня подряд", "streak-7-2026-12-15", "2026-12-15 21:30:00")
+	// Операция до начала периода: в расширенное SQL-окно попала, но по локальной дате отсечена.
+	insertWalletOpRaw(t, gameStore, "earn", 10, "Старое начисление", nil, "2026-12-09 12:00:00")
+
+	operations, err := gameStore.WalletOpsBetween(ctx, "2026-12-10", "2026-12-16")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(operations) != 2 {
+		t.Fatalf("движений %d, ожидалось 2: %+v", len(operations), operations)
+	}
+	if operations[0].Basis != "Покупка «Пальма»" || operations[0].Date != "2026-12-15" {
+		t.Fatalf("покупка: %+v", operations[0])
+	}
+	if operations[1].Basis != "Серия задания «Заправил постель»: 3 дня подряд" || operations[1].Date != "2026-12-16" {
+		t.Fatalf("серия на границе локальной даты: %+v", operations[1])
+	}
+}

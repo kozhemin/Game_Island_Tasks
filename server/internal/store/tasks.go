@@ -124,8 +124,17 @@ func (s *Store) ListPendingTasks(ctx context.Context) ([]DailyTask, error) {
 	return s.listTasks(ctx, "WHERE status = ? ORDER BY task_date, id", StatusPending)
 }
 
-func (s *Store) ListHistory(ctx context.Context, limit int) ([]DailyTask, error) {
-	return s.listTasks(ctx, "ORDER BY task_date DESC, id DESC LIMIT ?", limit)
+// TaskWeekRange — границы текущей календарной недели (понедельник–сегодня) в часовом поясе семьи.
+// Будущие дни недели не включаем: заданий за них ещё нет.
+func TaskWeekRange(now time.Time) (from, to string) {
+	local := now.In(familyLocation)
+	monday := local.AddDate(0, 0, -(isoWeekday(local.Weekday()) - 1))
+	return monday.Format("2006-01-02"), local.Format("2006-01-02")
+}
+
+// ListTasksBetween — задания за включительный период [from, to] (даты YYYY-MM-DD), по датам и порядку создания.
+func (s *Store) ListTasksBetween(ctx context.Context, from, to string) ([]DailyTask, error) {
+	return s.listTasks(ctx, "WHERE task_date BETWEEN ? AND ? ORDER BY task_date, id", from, to)
 }
 
 func (s *Store) GetTask(ctx context.Context, id int64) (DailyTask, error) {

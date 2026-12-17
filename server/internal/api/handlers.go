@@ -13,6 +13,10 @@ import (
 const maxCommentRunes = 200
 const walletOpsLimit = 50
 
+// История родительского кабинета: по умолчанию — текущая календарная неделя (пн–сегодня);
+// произвольный период ограничен годом.
+const historyMaxDays = 366
+
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Login    string `json:"login"`
@@ -90,6 +94,11 @@ func (s *Server) handleWallet(w http.ResponseWriter, r *http.Request) {
 		writeInternalError(w, err)
 		return
 	}
+	coinsEarned, coinsSpent, err := s.store.WalletTotals(r.Context())
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	summary, err := s.store.BonusSummary(r.Context())
 	if err != nil {
 		writeInternalError(w, err)
@@ -112,6 +121,8 @@ func (s *Server) handleWallet(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"balance":             balance,
+		"coins_earned":        coinsEarned,
+		"coins_spent":         coinsSpent,
 		"bonus":               summary.Available,
 		"bonus_earned":        summary.Earned,
 		"bonus_spent":         summary.Spent,
@@ -237,12 +248,53 @@ func (s *Server) handlePendingTasks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
-	tasks, err := s.store.ListHistory(r.Context(), 100)
+	query := r.URL.Query()
+	fromText := strings.TrimSpace(query.Get("from"))
+	toText := strings.TrimSpace(query.Get("to"))
+
+	var fromDay, toDay string
+	switch {
+	case fromText == "" && toText == "":
+		fromDay, toDay = store.TaskWeekRange(time.Now())
+	case fromText == "" || toText == "":
+		writeError(w, http.StatusBadRequest, "Укажите обе даты периода")
+		return
+	default:
+		fromParsed, fromErr := time.Parse("2006-01-02", fromText)
+		toParsed, toErr := time.Parse("2006-01-02", toText)
+		if fromErr != nil || toErr != nil {
+			writeError(w, http.StatusBadRequest, "Дата периода должна быть в формате ГГГГ-ММ-ДД")
+			return
+		}
+		if fromParsed.After(toParsed) {
+			writeError(w, http.StatusBadRequest, "Дата начала периода позже её конца")
+			return
+		}
+		if int(toParsed.Sub(fromParsed).Hours()/24)+1 > historyMaxDays {
+			writeError(w, http.StatusBadRequest, "Период не может быть длиннее года")
+			return
+		}
+		fromDay, toDay = fromText, toText
+	}
+
+	tasks, err := s.store.ListTasksBetween(r.Context(), fromDay, toDay)
 	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, tasks)
+	// Движения монет без привязки к заданию (покупки, серии): начисления за задания
+	// уже видны в строках заданий и из журнала исключены.
+	operations, err := s.store.WalletOpsBetween(r.Context(), fromDay, toDay)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"from":       fromDay,
+		"to":         toDay,
+		"tasks":      tasks,
+		"operations": operations,
+	})
 }
 
 func (s *Server) handleConfirmTask(w http.ResponseWriter, r *http.Request) {

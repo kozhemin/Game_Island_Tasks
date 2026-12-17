@@ -8,6 +8,8 @@ import {
   type DailyTask,
   type FamilySettings,
   type FillIslandResult,
+  type HistoryOperation,
+  type HistoryResponse,
   type ParentBonuses,
   type ParentIslandView,
   type PreviewTask,
@@ -16,7 +18,7 @@ import {
   type RewardRequest,
   type SkinId,
   type TaskTemplate,
-  type WalletOp,
+  type Wallet,
 } from "../api";
 import { itemIcon } from "../icons";
 import { createIsland, type IslandHandle } from "../island";
@@ -56,10 +58,15 @@ const ICON_PRESETS = [
 export function mountParent(root: HTMLElement, onLogout: () => void) {
   let tab: ParentTab = "queue";
   let pending: DailyTask[] = [];
-  let history: DailyTask[] = [];
-  let operations: WalletOp[] = [];
-  let operationsTotal = 0;
+  // История за выбранный период; активный период null — текущая календарная неделя (дефолт сервера).
+  let historyData: HistoryResponse | null = null;
+  let historyFrom: string | null = null;
+  let historyTo: string | null = null;
+  let periodPickerOpen = false;
+  let walletSummary: Wallet | null = null;
   let templates: TaskTemplate[] = [];
+  // Показывать ли выключенные шаблоны: по умолчанию скрыты, показываются доп. галочкой.
+  let showDisabledTemplates = false;
   let editing: TaskTemplate | null = null;
   let rejectingId: number | null = null;
   let islandView: ParentIslandView | null = null;
@@ -99,6 +106,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
   root.querySelectorAll<HTMLButtonElement>("[data-tab]").forEach((btn) => {
     btn.addEventListener("click", () => {
       tab = btn.dataset.tab as ParentTab;
+      // Открытая форма периода не должна замораживать polling на других вкладках.
+      periodPickerOpen = false;
       renderAll();
     });
   });
@@ -109,7 +118,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       rejectingId !== null ||
       editingReward !== null ||
       schedulingRequestId !== null ||
-      importingBackup
+      importingBackup ||
+      periodPickerOpen
     );
   }
 
@@ -118,7 +128,7 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     const [nextPending, nextHistory, nextWallet, nextTemplates, nextIslandView, nextBonuses, nextRewards, nextRewardRequests, nextSettings, nextDevStatus] =
       await Promise.all([
         api.pendingTasks(),
-        api.history(),
+        api.history(historyFrom ?? undefined, historyTo ?? undefined),
         api.wallet(),
         api.templates(),
         api.parentIsland(),
@@ -131,9 +141,8 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     // Пока запрос летел, пользователь мог открыть форму — не перерисовываем её поверх его ввода.
     if (uiBusy()) return;
     pending = nextPending;
-    history = nextHistory;
-    operations = nextWallet.operations;
-    operationsTotal = nextWallet.operations_total;
+    historyData = nextHistory;
+    walletSummary = nextWallet;
     templates = nextTemplates;
     islandView = nextIslandView;
     bonuses = nextBonuses;
@@ -268,39 +277,139 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     }
   }
 
-  function renderHistory(content: HTMLElement): void {
-    const taskRows =
-      history.length === 0
-        ? `<p class="empty">История пуста.</p>`
-        : history
-            .map(
-              (task) => `
-                <div class="card hist-item">
-                  <div class="hist-row">
-                    <span class="hist-date">${formatDate(task.date)}</span>
-                    <span class="task-title">${escapeHtml(task.title)}</span>
-                    <span class="task-status ${task.status}">${statusLabel(task.status)}</span>
-                  </div>
-                  ${task.comment ? `<div class="task-comment">Родитель: ${escapeHtml(task.comment)}</div>` : ""}
-                </div>`,
-            )
-            .join("");
+  interface HistoryDayGroup {
+    date: string;
+    tasks: DailyTask[];
+    events: HistoryOperation[];
+    earned: number;
+  }
 
-    const opRows =
-      operations.length === 0
-        ? `<p class="empty">Пока нет движений монет.</p>`
-        : operations
-            .map(
-              (op) => `
-                <div class="card hist-item">
-                  <div class="hist-row">
-                    <span class="hist-amount ${op.kind}">${op.kind === "earn" ? "+" : "−"}${op.amount}</span>
-                    <span class="hist-basis">${escapeHtml(op.basis)}</span>
-                    <span class="hist-date">${formatDateTime(op.created_at)}</span>
-                  </div>
-                </div>`,
-            )
-            .join("");
+  function groupHistoryByDay(data: HistoryResponse): HistoryDayGroup[] {
+    const groups = new Map<string, HistoryDayGroup>();
+    const groupFor = (date: string): HistoryDayGroup => {
+      let group = groups.get(date);
+      if (!group) {
+        group = { date, tasks: [], events: [], earned: 0 };
+        groups.set(date, group);
+      }
+      return group;
+    };
+    for (const task of data.tasks) {
+      const group = groupFor(task.date);
+      group.tasks.push(task);
+      if (task.status === "confirmed") group.earned += task.reward;
+    }
+    for (const operation of data.operations) {
+      groupFor(operation.date).events.push(operation);
+    }
+    // Свежие дни сверху.
+    return [...groups.values()].sort((first, second) => second.date.localeCompare(first.date));
+  }
+
+  function dayTitle(value: string): string {
+    const parsed = new Date(`${value}T00:00:00`);
+    if (Number.isNaN(parsed.getTime())) return formatDate(value);
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const diffDays = Math.round((todayStart.getTime() - parsed.getTime()) / 86_400_000);
+    if (diffDays === 0) return `Сегодня, ${formatDate(value)}`;
+    if (diffDays === 1) return `Вчера, ${formatDate(value)}`;
+    let title = `${DAY_NAMES[(parsed.getDay() + 6) % 7]}, ${formatDate(value)}`;
+    if (parsed.getFullYear() !== now.getFullYear()) title += ` ${parsed.getFullYear()}`;
+    return title;
+  }
+
+  // Строка задания: выполнено — сколько баллов принесло; не выполнено — ничего не пишем.
+  function histTaskRow(task: DailyTask): string {
+    const result = task.status === "confirmed" && task.reward > 0 ? `<span class="hist-points">+${task.reward}</span>` : "";
+    return `
+      <div class="hist-task">
+        <span class="task-title">${escapeHtml(task.title)}</span>
+        ${result}
+      </div>
+      ${task.comment ? `<div class="task-comment">Родитель: ${escapeHtml(task.comment)}</div>` : ""}`;
+  }
+
+  // Прочие движения монет дня (покупки, награды за серии) — под строками заданий того же дня.
+  function histEventRow(operation: HistoryOperation): string {
+    return `
+      <div class="hist-event">
+        <span class="hist-amount ${operation.kind}">${operation.kind === "earn" ? "+" : "−"}${operation.amount}</span>
+        <span class="hist-basis">${escapeHtml(operation.basis)}</span>
+      </div>`;
+  }
+
+  function renderHistoryDays(data: HistoryResponse): string {
+    const days = groupHistoryByDay(data);
+    if (days.length === 0) {
+      return `<p class="empty">За выбранный период заданий и движений монет не было.</p>`;
+    }
+    return days
+      .map(
+        (day) => `
+          <section class="card hist-day">
+            <header class="hist-day-head">
+              <span class="hist-day-title">${dayTitle(day.date)}</span>
+              ${day.earned > 0 ? `<span class="hist-day-sum">+${day.earned}</span>` : ""}
+            </header>
+            ${day.tasks.map(histTaskRow).join("")}
+            ${day.events.map(histEventRow).join("")}
+          </section>`,
+      )
+      .join("");
+  }
+
+  async function applyHistoryRange(from: string | null, to: string | null): Promise<void> {
+    try {
+      const data = await api.history(from ?? undefined, to ?? undefined);
+      historyFrom = from;
+      historyTo = to;
+      historyData = data;
+      periodPickerOpen = false;
+      renderAll();
+    } catch (err) {
+      showToast(errorMessage(err), true);
+    }
+  }
+
+  function renderHistory(content: HTMLElement): void {
+    if (!historyData) {
+      content.innerHTML = `<p class="empty">Загрузка…</p>`;
+      return;
+    }
+
+    const coinStats = walletSummary
+      ? `
+      <h2 class="section-title">Монеты ребёнка</h2>
+      <div class="bonus-stats coin-stats">
+        <div class="bonus-stat"><span class="bonus-stat-label">Заработано всего</span><span class="bonus-stat-value">${walletSummary.coins_earned}</span></div>
+        <div class="bonus-stat"><span class="bonus-stat-label">Потрачено всего</span><span class="bonus-stat-value">${walletSummary.coins_spent}</span></div>
+        <div class="bonus-stat highlight"><span class="bonus-stat-label">Баланс</span><span class="bonus-stat-value">${walletSummary.balance}</span></div>
+      </div>`
+      : "";
+
+    const customRange = historyFrom !== null && historyTo !== null;
+    const rangeLabel = `${formatDate(historyData.from)} – ${formatDate(historyData.to)}`;
+    const periodForm = periodPickerOpen
+      ? `
+      <div class="card hist-period-form">
+        <div class="hist-period-fields">
+          <label class="field">
+            <span class="field-label">С даты</span>
+            <input class="input" id="period-from" type="date" value="${escapeHtml(historyData.from)}" />
+          </label>
+          <label class="field">
+            <span class="field-label">По дату</span>
+            <input class="input" id="period-to" type="date" value="${escapeHtml(historyData.to)}" />
+          </label>
+        </div>
+        <div class="row-buttons">
+          <button class="btn btn-primary" id="period-apply" type="button">Показать</button>
+          ${customRange ? `<button class="btn btn-ghost" id="period-week" type="button">Последняя неделя</button>` : ""}
+          <button class="btn btn-ghost" id="period-cancel" type="button">Отмена</button>
+        </div>
+      </div>`
+      : "";
 
     const bonusRows =
       bonuses.entries.length === 0
@@ -318,27 +427,45 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
             )
             .join("");
 
-    const opNote =
-      operationsTotal > operations.length
-        ? `<p class="hist-note">Показаны последние ${operations.length} операций · всего ${operationsTotal}</p>`
-        : "";
-
     content.innerHTML = `
+      ${coinStats}
+      <div class="hist-period">
+        <span class="hist-period-label">Период: ${rangeLabel}</span>
+        <button class="btn btn-ghost" id="period-toggle" type="button">${periodPickerOpen ? "Свернуть" : "Выбрать период"}</button>
+      </div>
+      ${periodForm}
+      ${renderHistoryDays(historyData)}
+      <h2 class="section-title">Бонусы за прохождение локаций и обмены</h2>
       <div class="bonus-stats">
         <div class="bonus-stat"><span class="bonus-stat-label">Заработано</span><span class="bonus-stat-value">${bonuses.earned}</span></div>
         <div class="bonus-stat"><span class="bonus-stat-label">Потрачено</span><span class="bonus-stat-value">${bonuses.spent}</span></div>
         <div class="bonus-stat"><span class="bonus-stat-label">В резерве</span><span class="bonus-stat-value">${bonuses.reserved}</span></div>
         <div class="bonus-stat highlight"><span class="bonus-stat-label">Доступно</span><span class="bonus-stat-value">${bonuses.bonus}</span></div>
       </div>
-      <h2 class="section-title">Бонусы за прохождение локаций и обмены</h2>${bonusRows}
-      <h2 class="section-title">Задания</h2>${taskRows}
-      <h2 class="section-title">Движение монет</h2>${opNote}${opRows}`;
-  }
+      ${bonusRows}`;
 
-  function statusLabel(status: string): string {
-    if (status === "confirmed") return "Подтверждено";
-    if (status === "pending") return "Ждёт подтверждения";
-    return "Не выполнено";
+    content.querySelector("#period-toggle")!.addEventListener("click", () => {
+      periodPickerOpen = !periodPickerOpen;
+      renderAll();
+    });
+    content.querySelector("#period-cancel")?.addEventListener("click", () => {
+      periodPickerOpen = false;
+      renderAll();
+    });
+    content.querySelector("#period-apply")?.addEventListener("click", () => {
+      const from = root.querySelector<HTMLInputElement>("#period-from")?.value ?? "";
+      const to = root.querySelector<HTMLInputElement>("#period-to")?.value ?? "";
+      if (!from || !to) {
+        showToast("Укажите обе даты периода", true);
+        return;
+      }
+      if (from > to) {
+        showToast("Дата «с» позже даты «по»", true);
+        return;
+      }
+      void applyHistoryRange(from, to);
+    });
+    content.querySelector("#period-week")?.addEventListener("click", () => void applyHistoryRange(null, null));
   }
 
   function renderTemplates(content: HTMLElement): void {
@@ -347,37 +474,53 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       return;
     }
 
-    const list =
-      templates.length === 0
-        ? `<p class="empty">Шаблонов пока нет.</p>`
-        : templates
-            .map(
-              (template) => `
-                <div class="card tpl-card ${template.enabled ? "" : "tpl-disabled"}">
-                  <div class="tpl-head">
-                    <span class="task-title">${escapeHtml(template.title)}</span>
-                    <span class="task-reward">+${template.reward}</span>
-                  </div>
-                  <div class="day-chips">${dayChips(template.days)}</div>
-                  ${
-                    template.streak_days > 0
-                      ? `<div class="streak-chip">Серия: ${template.streak_days} дн. подряд → <span class="${
-                          template.streak_currency === "coin" ? "coin" : "gem"
-                        }"></span>${template.streak_amount}</div>`
-                      : ""
-                  }
-                  <div class="tpl-foot">
-                    <label class="switch">
-                      <input type="checkbox" data-toggle="${template.id}" ${template.enabled ? "checked" : ""} />
-                      <span class="slider"></span>
-                    </label>
-                    <button class="btn btn-ghost" data-edit="${template.id}" type="button">Изменить</button>
-                  </div>
-                </div>`,
-            )
-            .join("");
+    // По умолчанию видны только включённые шаблоны; выключенные — за доп. галочкой.
+    const visible = showDisabledTemplates ? templates : templates.filter((template) => template.enabled);
 
-    content.innerHTML = `<button class="btn btn-primary btn-wide" id="btn-new-template" type="button">Новое задание</button>${list}`;
+    let list: string;
+    if (templates.length === 0) {
+      list = `<p class="empty">Шаблонов пока нет.</p>`;
+    } else if (visible.length === 0) {
+      list = `<p class="empty">Все шаблоны выключены — отметьте галочку выше, чтобы увидеть их.</p>`;
+    } else {
+      list = visible
+        .map(
+          (template) => `
+            <div class="card tpl-card ${template.enabled ? "" : "tpl-disabled"}">
+              <div class="tpl-head">
+                <span class="task-title">${escapeHtml(template.title)}</span>
+                <span class="task-reward">+${template.reward}</span>
+              </div>
+              <div class="day-chips">${dayChips(template.days)}</div>
+              ${
+                template.streak_days > 0
+                  ? `<div class="streak-chip">Серия: ${template.streak_days} дн. подряд → <span class="${
+                      template.streak_currency === "coin" ? "coin" : "gem"
+                    }"></span>${template.streak_amount}</div>`
+                  : ""
+              }
+              <div class="tpl-foot">
+                <label class="switch">
+                  <input type="checkbox" data-toggle="${template.id}" ${template.enabled ? "checked" : ""} />
+                  <span class="slider"></span>
+                </label>
+                <button class="btn btn-ghost" data-edit="${template.id}" type="button">Изменить</button>
+              </div>
+            </div>`,
+        )
+        .join("");
+    }
+
+    content.innerHTML = `
+      <button class="btn btn-primary btn-wide" id="btn-new-template" type="button">Новое задание</button>
+      <label class="tpl-filter">
+        <span class="switch">
+          <input type="checkbox" id="tpl-show-disabled" ${showDisabledTemplates ? "checked" : ""} />
+          <span class="slider"></span>
+        </span>
+        Показывать выключенные
+      </label>
+      ${list}`;
 
     content.querySelector("#btn-new-template")!.addEventListener("click", () => {
       editing = {
@@ -394,6 +537,14 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
       };
       renderAll();
     });
+
+    const showToggle = content.querySelector<HTMLInputElement>("#tpl-show-disabled");
+    if (showToggle) {
+      showToggle.addEventListener("change", () => {
+        showDisabledTemplates = showToggle.checked;
+        renderAll();
+      });
+    }
 
     content.querySelectorAll<HTMLInputElement>("[data-toggle]").forEach((input) => {
       input.addEventListener("change", () => void toggleTemplate(Number(input.dataset.toggle), input.checked));

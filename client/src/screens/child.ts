@@ -34,6 +34,8 @@ export function mountChild(root: HTMLElement, onLogout: () => void) {
   let tasks: DailyTask[] = [];
   let wallet: Wallet = {
     balance: 0,
+    coins_earned: 0,
+    coins_spent: 0,
     bonus: 0,
     bonus_earned: 0,
     bonus_spent: 0,
