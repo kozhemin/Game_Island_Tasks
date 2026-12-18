@@ -82,6 +82,84 @@ const ISLAND_THEMES: Record<string, IslandTheme> = {
 
 const DEFAULT_THEME = "tropical";
 
+// ===== 2.5D-объём: процедурная затенка без градиентов (работает и в Canvas-, и в WebGL-рендерере) =====
+
+/** Подмешивает цвет к белому (amount > 0) или чёрному (amount < 0): основа бликов и теней. */
+function shade(color: number, amount: number): number {
+  const target = amount > 0 ? 255 : 0;
+  const t = Math.min(1, Math.abs(amount));
+  const mix = (channel: number): number => Math.round(channel + (target - channel) * t);
+  return (mix((color >> 16) & 0xff) << 16) | (mix((color >> 8) & 0xff) << 8) | mix(color & 0xff);
+}
+
+/** Осветление цвета (блик): удобная обёртка над shade. */
+function lighten(color: number, amount: number): number {
+  return shade(color, amount);
+}
+
+/** Затемнение цвета (тень): удобная обёртка над shade. */
+function darken(color: number, amount: number): number {
+  return shade(color, -amount);
+}
+
+/** Двугранный треугольник (крыша, ярусы ели): вершина сверху, левая грань светлее, правая темнее. */
+function drawFacetedTriangle(
+  graphics: Phaser.GameObjects.Graphics,
+  apexX: number,
+  apexY: number,
+  baseLeftX: number,
+  baseLeftY: number,
+  baseRightX: number,
+  baseRightY: number,
+  color: number,
+): void {
+  graphics.fillStyle(color, 1);
+  graphics.fillTriangle(apexX, apexY, baseLeftX, baseLeftY, baseRightX, baseRightY);
+  const midX = (baseLeftX + baseRightX) / 2;
+  const midY = (baseLeftY + baseRightY) / 2;
+  graphics.fillStyle(shade(color, 0.3), 0.35);
+  graphics.fillTriangle(apexX, apexY, baseLeftX, baseLeftY, midX, midY);
+  graphics.fillStyle(shade(color, -0.3), 0.4);
+  graphics.fillTriangle(apexX, apexY, midX, midY, baseRightX, baseRightY);
+}
+
+/** Тень предмета на земле: [базовая Y, ширина, непрозрачность]. Предмет «стоит» на острове. */
+const ITEM_SHADOW: Record<string, [number, number, number]> = {
+  flower: [28, 16, 0.12],
+  stone: [30, 44, 0.16],
+  palm: [29, 34, 0.15],
+  bench: [20, 50, 0.16],
+  hammock: [29, 52, 0.15],
+  house: [29, 46, 0.17],
+  garden: [29, 52, 0.16],
+  cat: [27, 30, 0.15],
+  dog: [27, 30, 0.15],
+  hut: [29, 46, 0.17],
+  snowman: [35, 32, 0.14],
+  penguin: [29, 26, 0.15],
+  walrus: [29, 44, 0.15],
+  icehut: [23, 24, 0.13],
+  snowdrift: [25, 40, 0.1],
+  snowbush: [16, 26, 0.13],
+  snowtree: [28, 26, 0.14],
+  campfire: [24, 34, 0.16],
+  polarbear: [25, 30, 0.13],
+  rink: [22, 44, 0.1],
+  owl: [24, 24, 0.13],
+  snowmountain: [26, 42, 0.15],
+  yeti: [28, 28, 0.14],
+  icepalace: [25, 44, 0.14],
+};
+
+function drawItemShadow(graphics: Phaser.GameObjects.Graphics, kind: string, shadowColor: number): void {
+  const [baseY, width, alpha] = ITEM_SHADOW[kind] ?? [26, 38, 0.15];
+  // Два слоя: широкий мягкий ореол и плотное ядро — мягкая тень без размытия.
+  graphics.fillStyle(shadowColor, alpha * 0.5);
+  graphics.fillEllipse(0, baseY + 2, width * 1.2, width * 0.34);
+  graphics.fillStyle(shadowColor, alpha);
+  graphics.fillEllipse(0, baseY, width, width * 0.26);
+}
+
 // Безопасный маршрут героя: точки внутри острова в нормализованных координатах слотов.
 const HERO_RING: Array<{ fx: number; fy: number }> = [
   { fx: -0.45, fy: -0.3 },
@@ -158,6 +236,8 @@ class IslandScene extends Phaser.Scene {
 
   private heroRoot?: Phaser.GameObjects.Container;
   private heroFlip?: Phaser.GameObjects.Container;
+  /** Тень героя на земле (прячется в позе «лежит» и в плавании). */
+  private heroShadow?: Phaser.GameObjects.Graphics;
   private heroLegL?: Phaser.GameObjects.Graphics;
   private heroLegR?: Phaser.GameObjects.Graphics;
   private heroNameText?: Phaser.GameObjects.Text;
@@ -209,7 +289,10 @@ class IslandScene extends Phaser.Scene {
    * Это страховка от непредсказуемых замеров после ресайзов и прерванных анимаций.
    */
   update(): void {
+    this.syncHeroShadow();
     if (!this.heroRoot || this.voyaging || this.heroPose === "off") return;
+    // Герой «плетётся» между предметами: глубина зависит от его Y-координаты (2.5D).
+    this.heroRoot.setDepth(this.depthForY(this.heroRoot.y));
     if (this.heroPose === "walk") {
       if (!this.heroMoveTween?.isActive() && this.heroTimers.length === 0) {
         this.setPoseIdle(true);
@@ -269,6 +352,8 @@ class IslandScene extends Phaser.Scene {
       const position = this.slotPosition(slotObject.fraction, w, h);
       slotObject.container.setPosition(position.x, position.y);
       slotObject.zone.setPosition(position.x, position.y);
+      // Глубина по Y: предметы ниже по экрану «ближе» и перекрывают стоящие выше.
+      slotObject.container.setDepth(this.depthForY(position.y));
     });
     if (this.heroRoot && !this.voyaging) this.repositionHeroForLayout();
     if (this.boatContainer && this.extra.boat && !this.voyaging) {
@@ -283,6 +368,26 @@ class IslandScene extends Phaser.Scene {
       x: w / 2 + w * 0.44 * fraction.fx,
       y: h * 0.5 + h * 0.42 * fraction.fy,
     };
+  }
+
+  /** Глубина от Y-координаты: чем ниже по экрану, тем ближе к зрителю (диапазон 4–7). */
+  private depthForY(y: number): number {
+    return 4 + Phaser.Math.Clamp(y / Math.max(1, this.scale.height), 0, 1) * 3;
+  }
+
+  /**
+   * Тень героя следует за ним и стоит на земле: скрывается в позе «лежит» (герой в гамаке)
+   * и во время плавания. Отдельный объект — не вращается вместе с heroRoot.
+   */
+  private syncHeroShadow(): void {
+    if (!this.heroShadow) return;
+    const visible = !!this.heroRoot && !this.voyaging && this.heroPose !== "off" && this.heroPose !== "rest";
+    this.heroShadow.setVisible(visible);
+    if (!visible || !this.heroRoot) return;
+    const scale = this.itemScale * 0.95;
+    this.heroShadow.setScale(scale);
+    this.heroShadow.setPosition(this.heroRoot.x, this.heroRoot.y + 18 * scale);
+    this.heroShadow.setDepth(this.depthForY(this.heroRoot.y) - 0.05);
   }
 
   private rebuild(force = false): void {
@@ -307,19 +412,27 @@ class IslandScene extends Phaser.Scene {
     });
 
     const s = this.itemScale;
+    // Цвет тени выводим из песка острова: на тропическом она тёплая, на ледяном — холодная.
+    const shadowColor = darken(this.theme.sandMain, 0.55);
+    const w = this.scale.width;
+    const h = this.scale.height;
     for (const slotObject of this.slots) {
       slotObject.container.removeAll(true);
       const occupant = this.state.items.find((item) => item.slot === slotObject.fraction.slot);
+      // Перспектива: предметы ниже по экрану (ближе к зрителю) рисуем чуть больше.
+      const position = this.slotPosition(slotObject.fraction, w, h);
+      const depthT = Phaser.Math.Clamp(position.y / Math.max(1, h), 0, 1);
+      const slotScale = s * (0.9 + 0.2 * depthT);
 
       if (occupant) {
         if (this.state.selectedItemId === occupant.id) {
           const ring = this.add.graphics();
           ring.lineStyle(4, 0xff9f43, 0.95);
-          ring.strokeCircle(0, 4 * s, 34 * s);
+          ring.strokeCircle(0, 4 * slotScale, 34 * slotScale);
           slotObject.container.add(ring);
         }
         const item = this.add.graphics();
-        drawItem(item, occupant.kind);
+        drawItem(item, occupant.kind, shadowColor);
         slotObject.container.add(item);
         this.startItemIdle(slotObject.container, occupant.kind, item);
         const isNew =
@@ -329,19 +442,19 @@ class IslandScene extends Phaser.Scene {
         if (isNew) {
           item.setScale(0);
           this.animated.push(item);
-          this.tweens.add({ targets: item, scale: s, duration: 380, ease: "Back.out" });
+          this.tweens.add({ targets: item, scale: slotScale, duration: 380, ease: "Back.out" });
         } else {
-          item.setScale(s);
+          item.setScale(slotScale);
         }
       } else {
         const marker = this.add.graphics();
         marker.lineStyle(3, 0xffffff, 0.75);
-        marker.strokeCircle(0, 4 * s, 22 * s);
+        marker.strokeCircle(0, 4 * slotScale, 22 * slotScale);
         slotObject.container.add(marker);
         const label = this.add
-          .text(0, 4 * s, String(slotObject.fraction.slot), {
+          .text(0, 4 * slotScale, String(slotObject.fraction.slot), {
             fontFamily: "system-ui, sans-serif",
-            fontSize: `${Math.round(16 * s)}px`,
+            fontSize: `${Math.round(16 * slotScale)}px`,
             color: "#ffffff",
             stroke: "#8a6d3b",
             strokeThickness: 3,
@@ -351,7 +464,7 @@ class IslandScene extends Phaser.Scene {
         if (this.state.selectedItemId !== null) {
           const pulse = this.add.graphics();
           pulse.lineStyle(4, 0x2ecc71, 0.9);
-          pulse.strokeCircle(0, 4 * s, 28 * s);
+          pulse.strokeCircle(0, 4 * slotScale, 28 * slotScale);
           slotObject.container.add(pulse);
           this.animated.push(pulse);
           this.tweens.add({
@@ -367,9 +480,9 @@ class IslandScene extends Phaser.Scene {
         if (!this.readOnly) {
           const hover = this.add.graphics();
           hover.fillStyle(0x2ecc71, 0.25);
-          hover.fillCircle(0, 4 * s, 26 * s);
+          hover.fillCircle(0, 4 * slotScale, 26 * slotScale);
           hover.lineStyle(4, 0x8effa5, 1);
-          hover.strokeCircle(0, 4 * s, 26 * s);
+          hover.strokeCircle(0, 4 * slotScale, 26 * slotScale);
           hover.setVisible(false);
           slotObject.container.add(hover);
           slotObject.hover = hover;
@@ -390,9 +503,20 @@ class IslandScene extends Phaser.Scene {
     this.clouds.forEach((cloud) => cloud.destroy());
     this.clouds = [];
     if (this.sun) {
+      this.tweens.killTweensOf(this.sun);
       this.sun.destroy();
       this.sun = undefined;
     }
+
+    const seaColor = Phaser.Display.Color.HexStringToColor(this.theme.seaColor).color;
+
+    // Мелководье вокруг острова: два светлых ореола — вода у берега светлее, к краю темнеет.
+    const shallows = this.add.graphics();
+    shallows.fillStyle(lighten(seaColor, 0.3), 0.28);
+    shallows.fillEllipse(w / 2, h * 0.52, w * 1.14, h * 1.1);
+    shallows.fillStyle(lighten(seaColor, 0.16), 0.3);
+    shallows.fillEllipse(w / 2, h * 0.52, w * 1.01, h * 0.96);
+    this.bg.add(shallows);
 
     const island = this.add.graphics();
     island.fillStyle(this.theme.foam, 0.3);
@@ -401,9 +525,29 @@ class IslandScene extends Phaser.Scene {
     island.fillEllipse(w / 2, h * 0.515, w * 0.91, h * 0.87);
     island.fillStyle(this.theme.sandMain, 1);
     island.fillEllipse(w / 2, h * 0.5, w * 0.88, h * 0.84);
+    // Объём песка: светлое пятно сверху-слева и тенистое снизу-справа (свет сверху-слева).
+    island.fillStyle(lighten(this.theme.sandMain, 0.25), 0.3);
+    island.fillEllipse(w * 0.42, h * 0.42, w * 0.5, h * 0.4);
+    island.fillStyle(darken(this.theme.sandMain, 0.1), 0.2);
+    island.fillEllipse(w * 0.58, h * 0.58, w * 0.5, h * 0.42);
     island.fillStyle(this.theme.sandPatch, 0.9);
     island.fillEllipse(w * 0.36, h * 0.4, w * 0.2, h * 0.13);
     island.fillEllipse(w * 0.64, h * 0.62, w * 0.22, h * 0.14);
+    // Песчинки — лёгкая фактура.
+    const speckleSpots = [
+      [0.3, 0.33],
+      [0.55, 0.28],
+      [0.7, 0.44],
+      [0.34, 0.6],
+      [0.6, 0.7],
+      [0.46, 0.5],
+      [0.24, 0.47],
+      [0.74, 0.58],
+    ];
+    island.fillStyle(darken(this.theme.sandMain, 0.2), 0.22);
+    for (const [fx, fy] of speckleSpots) {
+      island.fillCircle(fx * w, fy * h, 2);
+    }
     this.bg.add(island);
 
     const waveFractions = [
@@ -444,11 +588,53 @@ class IslandScene extends Phaser.Scene {
     const sunY = h * 0.075;
     const sun = this.add.graphics();
     sun.setDepth(20);
+    // Солнце с объёмом: два слоя свечения, ядро и блик.
+    sun.fillStyle(this.theme.sunGlow, 0.35);
+    sun.fillCircle(sunX, sunY, sunRadius * 1.55);
     sun.fillStyle(this.theme.sunGlow, 0.5);
-    sun.fillCircle(sunX, sunY, sunRadius * 1.4);
+    sun.fillCircle(sunX, sunY, sunRadius * 1.2);
     sun.fillStyle(this.theme.sunCore, 0.95);
     sun.fillCircle(sunX, sunY, sunRadius);
+    sun.fillStyle(lighten(this.theme.sunCore, 0.5), 0.8);
+    sun.fillCircle(sunX - sunRadius * 0.25, sunY - sunRadius * 0.3, sunRadius * 0.4);
     this.sun = sun;
+    // Пульсация свечения — солнце «живое».
+    this.tweens.add({
+      targets: sun,
+      alpha: { from: 0.85, to: 1 },
+      duration: 2800,
+      yoyo: true,
+      repeat: -1,
+      ease: "Sine.inOut",
+    });
+
+    // Искорки на воде: мерцают вдали от острова (только вода, fx²+fy² > 1).
+    const sparkleSpots = [
+      [0.07, 0.1],
+      [0.93, 0.12],
+      [0.05, 0.85],
+      [0.94, 0.82],
+      [0.3, 0.045],
+      [0.7, 0.05],
+      [0.35, 0.955],
+      [0.65, 0.95],
+    ];
+    for (const [fx, fy] of sparkleSpots) {
+      const spark = this.add.graphics();
+      spark.fillStyle(0xffffff, 0.9);
+      spark.fillCircle(fx * w, fy * h, 1.4 + Math.random() * 1.2);
+      this.bg.add(spark);
+      this.bgAnim.push(spark);
+      this.tweens.add({
+        targets: spark,
+        alpha: { from: 0.05, to: 0.85 },
+        duration: 900 + Math.random() * 1600,
+        delay: Math.random() * 4000,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.inOut",
+      });
+    }
 
     this.makeCloud(-90, h * 0.1, 0.5, 62000, 0, w);
     this.makeCloud(-170, h * 0.16, 0.38, 85000, 25000, w);
@@ -464,11 +650,17 @@ class IslandScene extends Phaser.Scene {
   ): void {
     const cloud = this.add.container(startX, y);
     const puff = this.add.graphics();
+    // Объём облака: серо-голубая подложка снизу и белые «кучевые» шары сверху.
+    puff.fillStyle(0xd9e4ec, alpha * 0.85);
+    puff.fillCircle(2, 7, 20);
+    puff.fillCircle(29, -1, 14);
+    puff.fillCircle(-24, 2, 12);
+    puff.fillCircle(9, 14, 16);
     puff.fillStyle(0xffffff, alpha);
     puff.fillCircle(0, 0, 24);
     puff.fillCircle(28, -8, 18);
     puff.fillCircle(-26, -6, 16);
-    puff.fillCircle(8, 8, 20);
+    puff.fillCircle(8, 4, 20);
     cloud.add(puff);
     cloud.setDepth(30);
     this.clouds.push(cloud);
@@ -594,8 +786,17 @@ class IslandScene extends Phaser.Scene {
   private initHero(hero: IslandHeroOptions): void {
     const variant = heroVariant(hero.appearance);
     this.heroRoot = this.add.container(0, 0);
-    // Выше мест и предметов (depth 5) и лодки (6), чтобы герой не прятался за инвентарём.
-    this.heroRoot.setDepth(7);
+    // Глубина героя динамическая (depthForY): он переплетается с предметами по мере хождения.
+
+    // Тень героя на земле — предметная тень рисуется в drawItem, а эта отдельный объект,
+    // чтобы не вращаться вместе с heroRoot в позе «лежит».
+    this.heroShadow = this.add.graphics();
+    const shadowColor = darken(this.theme.sandMain, 0.55);
+    this.heroShadow.fillStyle(shadowColor, 0.1);
+    this.heroShadow.fillEllipse(0, 0, 42, 12);
+    this.heroShadow.fillStyle(shadowColor, 0.16);
+    this.heroShadow.fillEllipse(0, 0, 28, 8);
+    this.heroShadow.setVisible(false);
 
     this.heroFlip = this.add.container(0, 0);
     this.heroLegL = this.add.graphics();
@@ -624,6 +825,7 @@ class IslandScene extends Phaser.Scene {
     this.heroNorm = { fx: start.fx, fy: start.fy };
     const startPixel = this.normToPoint(start.fx, start.fy);
     this.heroRoot.setPosition(startPixel.x, startPixel.y);
+    this.heroRoot.setDepth(this.depthForY(startPixel.y));
     this.applyHeroScale();
     this.heroPose = "idle";
     this.startBreathing();
@@ -828,6 +1030,24 @@ class IslandScene extends Phaser.Scene {
     if (kind === "polarbear") {
       this.tweens.add({ targets: body, angle: 8, duration: 2400, yoyo: true, repeat: -1, ease: "Sine.inOut" });
       return;
+    }
+    if (kind === "campfire") {
+      // Пульсирующее тёплое свечение позади огня (отдельный объект — за предметом).
+      const glow = this.add.graphics();
+      glow.fillStyle(0xff7043, 0.16);
+      glow.fillCircle(0, -2, 28);
+      glow.fillStyle(0xffd23f, 0.12);
+      glow.fillCircle(0, 2, 16);
+      container.addAt(glow, 0);
+      this.tweens.add({
+        targets: glow,
+        scale: { from: 0.92, to: 1.08 },
+        alpha: { from: 0.65, to: 1 },
+        duration: 650,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.inOut",
+      });
     }
     if (kind === "owl") {
       const head = this.add.graphics();
@@ -1072,7 +1292,8 @@ class IslandScene extends Phaser.Scene {
   }
 }
 
-function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
+function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string, shadowColor: number): void {
+  drawItemShadow(graphics, kind, shadowColor);
   switch (kind) {
     case "flower": {
       graphics.lineStyle(4, 0x4caf50, 1);
@@ -1080,8 +1301,16 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.moveTo(0, 28);
       graphics.lineTo(0, 2);
       graphics.strokePath();
+      // Стекбель с тенью сбоку.
+      graphics.lineStyle(1.5, 0x388e3c, 0.8);
+      graphics.beginPath();
+      graphics.moveTo(1.5, 27);
+      graphics.lineTo(1.5, 3);
+      graphics.strokePath();
       graphics.fillStyle(0x66bb6a, 1);
       graphics.fillEllipse(-9, 18, 14, 7);
+      graphics.fillStyle(0x81c784, 0.9);
+      graphics.fillEllipse(-11, 17, 7, 3);
       const petals = [
         { x: 0, y: -12 },
         { x: -10, y: -5 },
@@ -1091,15 +1320,27 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       ];
       graphics.fillStyle(0xff6b9d, 1);
       petals.forEach((petal) => graphics.fillCircle(petal.x, petal.y, 7));
+      // Блик на каждом лепестке.
+      graphics.fillStyle(0xffa7c4, 0.9);
+      petals.forEach((petal) => graphics.fillCircle(petal.x - 2, petal.y - 2.5, 2.6));
       graphics.fillStyle(0xffd23f, 1);
       graphics.fillCircle(0, -2, 5);
+      graphics.fillStyle(0xffe57f, 0.95);
+      graphics.fillCircle(-1.5, -3.5, 1.8);
       break;
     }
     case "stone": {
+      // Тёмный обод снизу — камень «лежит» объёмом.
+      graphics.fillStyle(0x78838f, 1);
+      graphics.fillEllipse(0, 18, 46, 30);
       graphics.fillStyle(0x9aa5b1, 1);
       graphics.fillEllipse(0, 16, 46, 30);
       graphics.fillStyle(0xbcc5cd, 0.8);
       graphics.fillEllipse(-7, 10, 18, 10);
+      graphics.fillStyle(0x8a95a1, 0.9);
+      graphics.fillCircle(-12, 20, 1.6);
+      graphics.fillCircle(6, 22, 1.3);
+      graphics.fillCircle(14, 14, 1.5);
       graphics.lineStyle(2, 0x78838f, 1);
       graphics.strokeEllipse(0, 16, 46, 30);
       break;
@@ -1109,6 +1350,21 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.beginPath();
       graphics.moveTo(0, 28);
       graphics.lineTo(-3, -4);
+      graphics.strokePath();
+      // Ствол: поперёк тёмные насечки и светлая кромка слева.
+      graphics.lineStyle(1.5, 0x6d4c41, 0.9);
+      graphics.beginPath();
+      graphics.moveTo(-4, 20);
+      graphics.lineTo(2, 19);
+      graphics.moveTo(-4.5, 12);
+      graphics.lineTo(1.5, 11);
+      graphics.moveTo(-5, 4);
+      graphics.lineTo(1, 3);
+      graphics.strokePath();
+      graphics.lineStyle(1.5, 0xa1887f, 0.8);
+      graphics.beginPath();
+      graphics.moveTo(-2, 26);
+      graphics.lineTo(-4.5, -2);
       graphics.strokePath();
       graphics.fillStyle(0x388e3c, 1);
       graphics.fillCircle(-13, -12, 10);
@@ -1120,60 +1376,144 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillStyle(0x66bb6a, 1);
       graphics.fillCircle(-4, -17, 6);
       graphics.fillCircle(6, -9, 5);
+      // Блик на кроне.
+      graphics.fillStyle(0x81c784, 0.85);
+      graphics.fillCircle(-15, -15, 3.5);
+      graphics.fillCircle(7, -17, 3.5);
+      graphics.fillCircle(-4, -25, 3.5);
+      graphics.fillCircle(13, -7, 3);
+      graphics.fillCircle(-19, -5, 3);
       // Кокосы: как в иконке магазина (icons.ts), чтобы предмет не «терял» их на острове.
       graphics.fillStyle(0x6d4c41, 1);
       graphics.fillCircle(-6, -8, 3);
       graphics.fillCircle(3, -8, 3);
+      graphics.fillStyle(0x8d6e63, 0.9);
+      graphics.fillCircle(-7, -9, 1);
+      graphics.fillCircle(2, -9, 1);
       break;
     }
     case "bench": {
-      graphics.fillStyle(0xa1887f, 1);
-      graphics.fillRect(-24, -2, 48, 7);
-      graphics.fillStyle(0x8d6e63, 1);
-      graphics.fillRect(-24, -16, 48, 6);
       graphics.fillStyle(0x6d4c41, 1);
       graphics.fillRect(-20, 5, 6, 14);
       graphics.fillRect(14, 5, 6, 14);
+      graphics.fillStyle(0x5d4037, 0.7);
+      graphics.fillRect(-16, 5, 2, 14);
+      graphics.fillRect(18, 5, 2, 14);
+      graphics.fillStyle(0xa1887f, 1);
+      graphics.fillRect(-24, -2, 48, 7);
+      graphics.fillStyle(0xbcaaa4, 0.9);
+      graphics.fillRect(-24, -2, 48, 2);
+      graphics.fillStyle(0x8d6e63, 0.6);
+      graphics.fillRect(-24, 3, 48, 2);
+      graphics.fillStyle(0x8d6e63, 1);
+      graphics.fillRect(-24, -16, 48, 6);
+      graphics.fillStyle(0xa1887f, 0.9);
+      graphics.fillRect(-24, -16, 48, 2);
+      // Деревяные прожилки.
+      graphics.lineStyle(1, 0x77655d, 0.7);
+      graphics.beginPath();
+      graphics.moveTo(-16, 1);
+      graphics.lineTo(16, 1);
+      graphics.moveTo(-10, -13);
+      graphics.lineTo(12, -13);
+      graphics.strokePath();
       break;
     }
     case "hammock": {
       graphics.fillStyle(0x8d6e63, 1);
       graphics.fillRect(-27, -14, 6, 42);
       graphics.fillRect(21, -14, 6, 42);
-      graphics.lineStyle(5, 0xffb74d, 1);
+      graphics.fillStyle(0xa1887f, 0.9);
+      graphics.fillRect(-27, -14, 2, 42);
+      graphics.fillRect(21, -14, 2, 42);
+      // Полотно: основная лента, тень под ней и блик сверху.
+      graphics.lineStyle(6, 0xffb74d, 1);
       graphics.beginPath();
       graphics.moveTo(-21, -4);
       graphics.lineTo(-8, 8);
       graphics.lineTo(8, 8);
       graphics.lineTo(21, -4);
       graphics.strokePath();
+      graphics.lineStyle(2, 0xef9d2e, 0.9);
+      graphics.beginPath();
+      graphics.moveTo(-19, -1);
+      graphics.lineTo(-7, 10);
+      graphics.lineTo(7, 10);
+      graphics.lineTo(19, -1);
+      graphics.strokePath();
+      graphics.lineStyle(1.5, 0xffe082, 0.9);
+      graphics.beginPath();
+      graphics.moveTo(-20, -6);
+      graphics.lineTo(-8, 6);
+      graphics.lineTo(8, 6);
+      graphics.lineTo(20, -6);
+      graphics.strokePath();
+      // Верёвки к стойкам.
+      graphics.lineStyle(1.5, 0xd7ccc8, 0.9);
+      graphics.beginPath();
+      graphics.moveTo(-21, -4);
+      graphics.lineTo(-24, -10);
+      graphics.moveTo(21, -4);
+      graphics.lineTo(24, -10);
+      graphics.strokePath();
       break;
     }
     case "house": {
       graphics.fillStyle(0xfff3e0, 1);
       graphics.fillRect(-20, -4, 40, 32);
-      graphics.fillStyle(0xef5350, 1);
-      graphics.fillTriangle(-26, -4, 26, -4, 0, -30);
+      graphics.fillStyle(0xe8d9c3, 0.8);
+      graphics.fillRect(8, -4, 12, 32);
+      graphics.fillStyle(0xd7ccc8, 1);
+      graphics.fillRect(-20, 26, 40, 2);
+      // Крыша двух граней: левая светлее, правая темнее.
+      drawFacetedTriangle(graphics, 0, -30, -26, -4, 26, -4, 0xef5350);
       graphics.fillStyle(0x8d6e63, 1);
       graphics.fillRect(-6, 12, 12, 16);
+      graphics.fillStyle(0x6d4c41, 1);
+      graphics.fillRect(2, 12, 4, 16);
+      graphics.fillStyle(0xffd23f, 1);
+      graphics.fillCircle(3.5, 20, 1.2);
       graphics.fillStyle(0x81d4fa, 1);
       graphics.fillRect(-16, 2, 8, 8);
       graphics.fillRect(8, 2, 8, 8);
+      graphics.lineStyle(1.5, 0xffffff, 0.8);
+      graphics.strokeRect(-16, 2, 8, 8);
+      graphics.strokeRect(8, 2, 8, 8);
+      graphics.beginPath();
+      graphics.moveTo(-12, 2);
+      graphics.lineTo(-12, 10);
+      graphics.moveTo(-16, 6);
+      graphics.lineTo(-8, 6);
+      graphics.moveTo(12, 2);
+      graphics.lineTo(12, 10);
+      graphics.moveTo(8, 6);
+      graphics.lineTo(16, 6);
+      graphics.strokePath();
       break;
     }
     case "garden": {
       graphics.fillStyle(0x8d6e63, 1);
       graphics.fillRoundedRect(-27, 4, 54, 24, 6);
+      graphics.fillStyle(0xa1887f, 0.8);
+      graphics.fillRoundedRect(-27, 4, 54, 6, 3);
       graphics.fillStyle(0x5d4037, 1);
       graphics.fillRoundedRect(-22, 9, 44, 14, 4);
+      graphics.fillStyle(0x4e342e, 0.9);
+      graphics.fillCircle(-14, 16, 1.5);
+      graphics.fillCircle(0, 18, 1.3);
+      graphics.fillCircle(13, 15, 1.5);
       for (const cx of [-15, 0, 15]) {
         graphics.fillStyle(0x43a047, 1);
         graphics.fillCircle(cx - 5, 6, 5);
         graphics.fillCircle(cx + 5, 6, 5);
         graphics.fillStyle(0x4caf50, 1);
         graphics.fillCircle(cx, 1, 6);
+        graphics.fillStyle(0x66bb6a, 0.9);
+        graphics.fillCircle(cx - 2, -1.5, 2.2);
         graphics.fillStyle(0xff7043, 1);
         graphics.fillCircle(cx, 0, 2.5);
+        graphics.fillStyle(0xffab91, 0.9);
+        graphics.fillCircle(cx - 0.8, -0.8, 0.9);
       }
       break;
     }
@@ -1184,8 +1524,20 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.lineTo(23, 13);
       graphics.lineTo(25, 3);
       graphics.strokePath();
+      graphics.lineStyle(1.5, 0xffc46b, 0.9);
+      graphics.beginPath();
+      graphics.moveTo(14, 16.5);
+      graphics.lineTo(22.5, 12);
+      graphics.strokePath();
       graphics.fillStyle(0xffa726, 1);
       graphics.fillEllipse(0, 13, 32, 26);
+      graphics.fillStyle(0xef6c00, 0.25);
+      graphics.fillEllipse(0, 19, 28, 14);
+      graphics.fillStyle(0xffc46b, 0.5);
+      graphics.fillEllipse(-3, 7, 22, 10);
+      graphics.fillStyle(0xf57c00, 0.6);
+      graphics.fillEllipse(-12, 10, 5, 10);
+      graphics.fillEllipse(12, 10, 5, 10);
       graphics.fillStyle(0xffe0b2, 1);
       graphics.fillEllipse(-8, 24, 10, 6);
       graphics.fillEllipse(8, 24, 10, 6);
@@ -1193,6 +1545,8 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillTriangle(-12, -17, -2, -21, -10, -31);
       graphics.fillTriangle(12, -17, 2, -21, 10, -31);
       graphics.fillCircle(0, -10, 13);
+      graphics.fillStyle(0xffc46b, 0.4);
+      graphics.fillEllipse(-4, -15, 12, 6);
       graphics.fillStyle(0xff8a80, 1);
       graphics.fillTriangle(-10, -19, -5, -21, -9, -26);
       graphics.fillTriangle(10, -19, 5, -21, 9, -26);
@@ -1201,8 +1555,22 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillStyle(0x33261a, 1);
       graphics.fillCircle(-5, -12, 1.8);
       graphics.fillCircle(5, -12, 1.8);
+      graphics.fillStyle(0xffffff, 0.9);
+      graphics.fillCircle(-5.6, -12.6, 0.6);
+      graphics.fillCircle(4.4, -12.6, 0.6);
       graphics.fillStyle(0xe57373, 1);
       graphics.fillTriangle(-2, -8, 2, -8, 0, -5);
+      graphics.lineStyle(1, 0xffe0b2, 0.8);
+      graphics.beginPath();
+      graphics.moveTo(-6, -6);
+      graphics.lineTo(-14, -7.5);
+      graphics.moveTo(-6, -4.5);
+      graphics.lineTo(-14, -3.5);
+      graphics.moveTo(6, -6);
+      graphics.lineTo(14, -7.5);
+      graphics.moveTo(6, -4.5);
+      graphics.lineTo(14, -3.5);
+      graphics.strokePath();
       break;
     }
     case "dog": {
@@ -1212,8 +1580,17 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.lineTo(-22, 9);
       graphics.lineTo(-21, 0);
       graphics.strokePath();
+      graphics.lineStyle(1.5, 0xa1887f, 0.9);
+      graphics.beginPath();
+      graphics.moveTo(-14, 14.5);
+      graphics.lineTo(-21.5, 8.5);
+      graphics.strokePath();
       graphics.fillStyle(0x8d6e63, 1);
       graphics.fillEllipse(0, 13, 30, 26);
+      graphics.fillStyle(0x6d4c41, 0.3);
+      graphics.fillEllipse(0, 19, 26, 13);
+      graphics.fillStyle(0xa1887f, 0.4);
+      graphics.fillEllipse(-3, 7, 20, 9);
       graphics.fillStyle(0xd7ccc8, 1);
       graphics.fillEllipse(0, 15, 14, 18);
       graphics.fillEllipse(-8, 24, 10, 6);
@@ -1221,19 +1598,30 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillStyle(0x6d4c41, 1);
       graphics.fillEllipse(-12, -10, 9, 18);
       graphics.fillEllipse(12, -10, 9, 18);
+      graphics.fillStyle(0x5d4037, 0.6);
+      graphics.fillEllipse(12, -8, 5, 12);
       graphics.fillStyle(0x8d6e63, 1);
       graphics.fillCircle(0, -12, 13);
+      graphics.fillStyle(0xa1887f, 0.4);
+      graphics.fillEllipse(-4, -17, 12, 6);
       graphics.fillStyle(0xd7ccc8, 1);
       graphics.fillEllipse(0, -6, 15, 10);
       graphics.fillStyle(0x33261a, 1);
       graphics.fillEllipse(0, -9, 7, 5);
       graphics.fillCircle(-5, -15, 1.8);
       graphics.fillCircle(5, -15, 1.8);
+      graphics.fillStyle(0xffffff, 0.9);
+      graphics.fillCircle(-5.6, -15.6, 0.6);
+      graphics.fillCircle(4.4, -15.6, 0.6);
+      graphics.fillStyle(0xef9a9a, 1);
+      graphics.fillEllipse(0, -1.5, 4, 3);
       break;
     }
     case "hut": {
       graphics.fillStyle(0xbcaaa4, 1);
       graphics.fillRect(-20, -2, 40, 30);
+      graphics.fillStyle(0xa29088, 0.7);
+      graphics.fillRect(8, -2, 12, 30);
       graphics.lineStyle(2, 0x8d6e63, 1);
       for (let y = 6; y <= 22; y += 8) {
         graphics.beginPath();
@@ -1241,24 +1629,51 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
         graphics.lineTo(20, y);
         graphics.strokePath();
       }
-      graphics.fillStyle(0x6d4c41, 1);
-      graphics.fillTriangle(-27, -2, 27, -2, 0, -30);
+      graphics.lineStyle(1, 0xd7ccc8, 0.7);
+      for (let y = 5; y <= 21; y += 8) {
+        graphics.beginPath();
+        graphics.moveTo(-20, y);
+        graphics.lineTo(20, y);
+        graphics.strokePath();
+      }
+      drawFacetedTriangle(graphics, 0, -30, -27, -2, 27, -2, 0x6d4c41);
       graphics.fillStyle(0x5d4037, 1);
       graphics.fillRoundedRect(-6, 10, 12, 18, 5);
+      graphics.fillStyle(0x4e342e, 0.8);
+      graphics.fillRoundedRect(0, 10, 6, 18, 3);
       graphics.fillStyle(0x6d4c41, 1);
       graphics.fillCircle(11, 5, 6);
       graphics.fillStyle(0x81d4fa, 1);
       graphics.fillCircle(11, 5, 4);
+      graphics.fillStyle(0xb3e5fc, 0.9);
+      graphics.fillCircle(9.8, 3.8, 1.2);
       graphics.fillStyle(0x90a4ae, 1);
       graphics.fillEllipse(-11, 12, 11, 5);
       graphics.fillTriangle(-15, 12, -19, 9, -19, 15);
+      graphics.fillStyle(0xb0bec5, 0.9);
+      graphics.fillEllipse(-12, 10.8, 6, 2);
       break;
     }
     case "snowman": {
+      // Комья снега с объёмом: тень снизу, тонкий контур для читаемости на светлом.
       graphics.fillStyle(0xffffff, 1);
       graphics.fillCircle(0, 20, 15);
+      graphics.fillStyle(0xdde7f0, 0.8);
+      graphics.fillEllipse(0, 26, 26, 12);
+      graphics.lineStyle(1.5, 0xd7e5ee, 1);
+      graphics.strokeCircle(0, 20, 15);
+      graphics.fillStyle(0xffffff, 1);
       graphics.fillCircle(0, 0, 11);
+      graphics.fillStyle(0xdde7f0, 0.7);
+      graphics.fillEllipse(0, 4.5, 19, 8.5);
+      graphics.lineStyle(1.5, 0xd7e5ee, 1);
+      graphics.strokeCircle(0, 0, 11);
+      graphics.fillStyle(0xffffff, 1);
       graphics.fillCircle(0, -16, 8.5);
+      graphics.fillStyle(0xdde7f0, 0.7);
+      graphics.fillEllipse(0, -13, 15, 6.5);
+      graphics.lineStyle(1.5, 0xd7e5ee, 1);
+      graphics.strokeCircle(0, -16, 8.5);
       graphics.lineStyle(3, 0x8d6e63, 1);
       graphics.beginPath();
       graphics.moveTo(-9, -2);
@@ -1268,6 +1683,8 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.strokePath();
       graphics.fillStyle(0xe74c3c, 1);
       graphics.fillRect(-7, -9, 14, 4);
+      graphics.fillStyle(0xc0392b, 0.7);
+      graphics.fillRect(-7, -6.5, 14, 1.5);
       graphics.fillStyle(0x33261a, 1);
       graphics.fillCircle(-3, -18, 1.5);
       graphics.fillCircle(3, -18, 1.5);
@@ -1275,40 +1692,79 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillCircle(0, 5, 1.5);
       graphics.fillStyle(0xff8a3d, 1);
       graphics.fillTriangle(0, -16.5, 0, -14, 7, -15.5);
+      graphics.fillStyle(0xffb74d, 0.9);
+      graphics.fillTriangle(0, -16.5, 0, -15, 4, -15.8);
       break;
     }
     case "penguin": {
       graphics.fillStyle(0x37474f, 1);
       graphics.fillEllipse(0, 4, 30, 42);
+      graphics.fillStyle(0x263238, 0.5);
+      graphics.fillEllipse(5, 10, 20, 26);
+      graphics.fillStyle(0x546e7a, 0.5);
+      graphics.fillEllipse(-5, -8, 16, 12);
+      graphics.fillStyle(0x37474f, 1);
       graphics.fillEllipse(-15, 8, 9, 20);
       graphics.fillEllipse(15, 8, 9, 20);
+      graphics.fillStyle(0x546e7a, 0.4);
+      graphics.fillEllipse(-16, 4, 4, 10);
       graphics.fillStyle(0xfafafa, 1);
       graphics.fillEllipse(0, 10, 19, 27);
+      graphics.fillStyle(0xe0e7eb, 0.8);
+      graphics.fillEllipse(0, 17, 15, 12);
+      graphics.fillStyle(0xffffff, 0.9);
+      graphics.fillEllipse(-3, 4, 9, 8);
       graphics.fillStyle(0xffa726, 1);
       graphics.fillEllipse(-7, 26, 11, 5);
       graphics.fillEllipse(7, 26, 11, 5);
+      graphics.fillStyle(0xffb74d, 0.9);
+      graphics.fillEllipse(-8, 25, 6, 2.5);
+      graphics.fillEllipse(6, 25, 6, 2.5);
+      graphics.fillStyle(0xffa726, 1);
       graphics.fillTriangle(-3.5, -8, 3.5, -8, 0, -2.5);
+      graphics.fillStyle(0xfb8c00, 0.7);
+      graphics.fillTriangle(0, -5.5, 3.5, -8, 0, -2.5);
       graphics.fillStyle(0xffffff, 1);
       graphics.fillCircle(-5, -13, 2.6);
       graphics.fillCircle(5, -13, 2.6);
       graphics.fillStyle(0x263238, 1);
       graphics.fillCircle(-5, -13, 1.2);
       graphics.fillCircle(5, -13, 1.2);
+      graphics.fillStyle(0xffffff, 0.9);
+      graphics.fillCircle(-5.4, -13.4, 0.4);
+      graphics.fillCircle(4.6, -13.4, 0.4);
       break;
     }
     case "walrus": {
       graphics.fillStyle(0x9c7b6c, 1);
       graphics.fillEllipse(4, 12, 46, 26);
+      graphics.fillStyle(0x7d6154, 0.5);
+      graphics.fillEllipse(8, 18, 38, 14);
+      graphics.fillStyle(0xb09384, 0.5);
+      graphics.fillEllipse(-2, 5, 28, 10);
+      graphics.fillStyle(0x9c7b6c, 1);
       graphics.fillCircle(-14, -2, 13);
+      graphics.fillStyle(0xb09384, 0.5);
+      graphics.fillEllipse(-16, -6, 14, 7);
       graphics.fillStyle(0xb5988a, 1);
       graphics.fillEllipse(6, 16, 30, 14);
+      graphics.fillStyle(0xc9b0a3, 0.8);
+      graphics.fillEllipse(4, 13, 22, 8);
+      graphics.fillStyle(0xb5988a, 1);
       graphics.fillEllipse(-16, 3, 15, 9);
+      graphics.fillStyle(0xc9b0a3, 0.7);
+      graphics.fillEllipse(-17, 1.5, 9, 4);
       graphics.fillStyle(0x8a6d5f, 1);
       graphics.fillEllipse(18, 24, 15, 7);
       graphics.fillEllipse(-2, 26, 15, 7);
+      graphics.fillStyle(0x75594c, 0.7);
+      graphics.fillEllipse(19, 25, 10, 4);
       graphics.fillStyle(0xfafafa, 1);
       graphics.fillRect(-21, 6, 3.5, 13);
       graphics.fillRect(-14, 6, 3.5, 11);
+      graphics.fillStyle(0xe0e0e0, 0.9);
+      graphics.fillRect(-18.5, 6, 1, 13);
+      graphics.fillRect(-11.5, 6, 1, 11);
       graphics.fillStyle(0x33261a, 1);
       graphics.fillCircle(-18, -6, 1.8);
       graphics.fillEllipse(-16, -0.5, 5, 3.5);
@@ -1318,6 +1774,17 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillStyle(0xdcedf7, 1);
       graphics.beginPath();
       graphics.arc(0, 22, 26, Math.PI, Math.PI * 2);
+      graphics.closePath();
+      graphics.fillPath();
+      // объём купола: левая сторона светлее, правая теневее
+      graphics.fillStyle(0xf4fafe, 0.7);
+      graphics.beginPath();
+      graphics.arc(0, 22, 26, Math.PI, Math.PI * 1.5);
+      graphics.closePath();
+      graphics.fillPath();
+      graphics.fillStyle(0xb9d4e6, 0.6);
+      graphics.beginPath();
+      graphics.arc(0, 22, 26, Math.PI * 1.5, Math.PI * 2);
       graphics.closePath();
       graphics.fillPath();
       graphics.lineStyle(2, 0xa9cfe3, 1);
@@ -1340,6 +1807,12 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.arc(0, 22, 10, Math.PI, Math.PI * 2);
       graphics.closePath();
       graphics.fillPath();
+      graphics.fillStyle(0xe8f4fb, 1);
+      graphics.fillEllipse(0, 12.5, 22, 5);
+      graphics.lineStyle(2, 0xffffff, 0.7);
+      graphics.beginPath();
+      graphics.arc(0, 22, 20, Math.PI * 1.15, Math.PI * 1.45);
+      graphics.strokePath();
       break;
     }
     case "snowdrift": {
@@ -1351,6 +1824,13 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillEllipse(-11, 9, 22, 16);
       graphics.fillStyle(0xdcecf7, 1);
       graphics.fillEllipse(11, 15, 16, 10);
+      graphics.fillStyle(0xffffff, 0.9);
+      graphics.fillEllipse(-13, 6, 12, 6);
+      graphics.fillStyle(0xc2d8ea, 0.6);
+      graphics.fillEllipse(8, 19, 20, 7);
+      graphics.fillStyle(0xffffff, 0.9);
+      graphics.fillCircle(-6, 12, 1);
+      graphics.fillCircle(10, 8, 0.8);
       break;
     }
     case "snowbush": {
@@ -1359,40 +1839,62 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillCircle(9, 5, 10);
       graphics.fillStyle(0x388e3c, 1);
       graphics.fillCircle(0, -3, 11);
+      graphics.fillStyle(0x1b5e20, 0.5);
+      graphics.fillEllipse(0, 9, 26, 8);
+      graphics.fillStyle(0x4caf50, 0.6);
+      graphics.fillCircle(-4, -7, 4);
+      graphics.fillCircle(8, 1, 3);
       graphics.fillStyle(0xffffff, 1);
       graphics.fillEllipse(-9, -2, 16, 8);
       graphics.fillEllipse(9, -2, 16, 8);
       graphics.fillEllipse(0, -11, 18, 9);
+      graphics.fillStyle(0xe3f2fd, 0.9);
+      graphics.fillEllipse(0, -8.5, 16, 4);
+      graphics.fillEllipse(-9, 0.5, 13, 4);
+      graphics.fillEllipse(9, 0.5, 13, 4);
       break;
     }
     case "snowtree": {
       graphics.fillStyle(0x5d4037, 1);
       graphics.fillRect(-3, 18, 6, 9);
-      graphics.fillStyle(0x388e3c, 1);
-      graphics.fillTriangle(-17, 18, 17, 18, 0, -1);
-      graphics.fillStyle(0x43a047, 1);
-      graphics.fillTriangle(-13, 5, 13, 5, 0, -12);
-      graphics.fillStyle(0x4caf50, 1);
-      graphics.fillTriangle(-9, -7, 9, -7, 0, -22);
+      graphics.fillStyle(0x4e342e, 0.8);
+      graphics.fillRect(0, 18, 3, 9);
+      // Ярусы двухгранные: левая сторона светлее, правая теневее.
+      drawFacetedTriangle(graphics, 0, -1, -17, 18, 17, 18, 0x388e3c);
+      drawFacetedTriangle(graphics, 0, -12, -13, 5, 13, 5, 0x43a047);
+      drawFacetedTriangle(graphics, 0, -22, -9, -7, 9, -7, 0x4caf50);
       graphics.fillStyle(0xffffff, 1);
       graphics.fillEllipse(-12, 16, 12, 6);
       graphics.fillEllipse(12, 16, 12, 6);
       graphics.fillEllipse(-8, 4, 10, 5);
       graphics.fillEllipse(8, 4, 10, 5);
       graphics.fillEllipse(0, -18, 8, 5);
+      graphics.fillStyle(0xdcecf7, 0.8);
+      graphics.fillEllipse(-12, 18.5, 10, 3);
+      graphics.fillEllipse(12, 18.5, 10, 3);
       break;
     }
     case "campfire": {
+      // Тёплое свечение вокруг огня.
+      graphics.fillStyle(0xffb74d, 0.18);
+      graphics.fillCircle(0, 4, 26);
       graphics.fillStyle(0x6d4c41, 1);
       graphics.fillEllipse(0, 19, 38, 10);
       graphics.fillStyle(0x8d6e63, 1);
       graphics.fillEllipse(0, 15, 32, 9);
+      graphics.fillStyle(0xa1887f, 0.8);
+      graphics.fillEllipse(-4, 13.5, 18, 3);
       graphics.fillStyle(0xff7043, 1);
       graphics.fillTriangle(0, -16, -11, 14, 11, 14);
       graphics.fillStyle(0xffa726, 1);
       graphics.fillTriangle(0, -7, -7, 14, 7, 14);
       graphics.fillStyle(0xffd23f, 1);
       graphics.fillTriangle(0, 1, -4, 14, 4, 14);
+      graphics.fillStyle(0xfff59d, 0.9);
+      graphics.fillTriangle(0, 6, -2, 14, 2, 14);
+      graphics.fillStyle(0xffd23f, 0.9);
+      graphics.fillCircle(-8, -12, 1.2);
+      graphics.fillCircle(9, -8, 1);
       break;
     }
     case "polarbear": {
@@ -1400,11 +1902,20 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillEllipse(0, 22, 38, 10);
       graphics.fillStyle(0xffffff, 1);
       graphics.fillEllipse(0, 11, 34, 26);
+      graphics.fillStyle(0xdde7f0, 0.7);
+      graphics.fillEllipse(2, 17, 26, 12);
+      graphics.fillStyle(0xf4f9fd, 0.9);
+      graphics.fillEllipse(-4, 5, 18, 8);
       graphics.fillStyle(0xeceff1, 1);
       graphics.fillCircle(-8, -14, 5);
       graphics.fillCircle(8, -14, 5);
+      graphics.fillStyle(0xd7dee2, 0.8);
+      graphics.fillCircle(-8, -14, 2.2);
+      graphics.fillCircle(8, -14, 2.2);
       graphics.fillStyle(0xffffff, 1);
       graphics.fillCircle(0, -6, 12);
+      graphics.fillStyle(0xf4f9fd, 0.9);
+      graphics.fillEllipse(-3, -10, 12, 6);
       graphics.fillStyle(0x33261a, 1);
       graphics.fillCircle(-4.5, -8, 1.8);
       graphics.fillCircle(4.5, -8, 1.8);
@@ -1417,6 +1928,10 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
     case "rink": {
       graphics.fillStyle(0xe1f5fe, 1);
       graphics.fillEllipse(0, 10, 50, 26);
+      graphics.fillStyle(0xb3e5fc, 0.5);
+      graphics.fillEllipse(0, 15, 44, 12);
+      graphics.fillStyle(0xffffff, 0.6);
+      graphics.fillEllipse(-6, 4, 30, 10);
       graphics.lineStyle(3, 0x81d4fa, 1);
       graphics.strokeEllipse(0, 10, 50, 26);
       graphics.lineStyle(2, 0xb3e5fc, 1);
@@ -1427,6 +1942,8 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.lineTo(-4, 6);
       graphics.moveTo(2, 12);
       graphics.lineTo(10, 10);
+      graphics.moveTo(-6, 13);
+      graphics.lineTo(0, 11.5);
       graphics.strokePath();
       break;
     }
@@ -1436,16 +1953,34 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillEllipse(0, 22, 30, 8);
       graphics.fillStyle(0xeceff1, 1);
       graphics.fillEllipse(0, 9, 27, 28);
+      graphics.fillStyle(0xd4dde2, 0.7);
+      graphics.fillEllipse(0, 16, 22, 12);
       graphics.fillStyle(0xcfd8dc, 1);
       graphics.fillEllipse(-11, 10, 10, 19);
       graphics.fillEllipse(11, 10, 10, 19);
+      graphics.fillStyle(0xb0bec5, 0.7);
+      graphics.fillEllipse(-12.5, 12, 5, 12);
+      graphics.fillEllipse(9.5, 12, 5, 12);
       graphics.fillStyle(0xffffff, 1);
       graphics.fillEllipse(0, 14, 12, 10);
+      graphics.fillStyle(0xeef3f5, 0.9);
+      graphics.fillEllipse(0, 17, 9, 5);
+      graphics.lineStyle(1, 0xcfd8dc, 0.8);
+      graphics.beginPath();
+      graphics.arc(-3, 12.5, 2.5, 0, Math.PI);
+      graphics.moveTo(5.5, 12.5);
+      graphics.arc(3, 12.5, 2.5, 0, Math.PI);
+      graphics.strokePath();
       break;
     }
     case "snowmountain": {
       graphics.fillStyle(0x90a4ae, 1);
       graphics.fillTriangle(-23, 22, 23, 22, 0, -20);
+      // Склоны: левый светлый, правый теневой.
+      graphics.fillStyle(0xb0bec5, 0.6);
+      graphics.fillTriangle(0, -20, -23, 22, 0, 22);
+      graphics.fillStyle(0x78909c, 0.6);
+      graphics.fillTriangle(0, -20, 23, 22, 0, 22);
       graphics.fillStyle(0xffffff, 1);
       graphics.fillPoints(
         [
@@ -1458,9 +1993,17 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
         ],
         true,
       );
+      graphics.fillStyle(0xe3f2fd, 0.9);
+      graphics.fillEllipse(0, -5, 10, 3);
       graphics.fillStyle(0xb0bec5, 1);
       graphics.fillEllipse(-14, 22, 18, 8);
       graphics.fillEllipse(15, 22, 16, 7);
+      graphics.fillStyle(0x90a4ae, 0.8);
+      graphics.fillEllipse(-14, 24, 14, 4);
+      graphics.fillEllipse(15, 24, 12, 3.5);
+      graphics.fillStyle(0x78909c, 0.8);
+      graphics.fillCircle(-16, 21, 1);
+      graphics.fillCircle(13, 21.5, 0.9);
       break;
     }
     case "yeti": {
@@ -1469,11 +2012,23 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillStyle(0xf5f5f5, 1);
       graphics.fillEllipse(-16, 2, 10, 20);
       graphics.fillEllipse(16, 2, 10, 20);
+      graphics.fillStyle(0xdedede, 0.8);
+      graphics.fillEllipse(-17.5, 4, 5, 13);
+      graphics.fillEllipse(14.5, 4, 5, 13);
       graphics.fillStyle(0xfafafa, 1);
       graphics.fillEllipse(0, 10, 28, 26);
+      graphics.fillStyle(0xe4e9ec, 0.8);
+      graphics.fillEllipse(1, 16, 22, 12);
+      graphics.fillStyle(0xffffff, 0.9);
+      graphics.fillEllipse(-4, 4, 14, 8);
+      graphics.fillStyle(0xfafafa, 1);
       graphics.fillCircle(0, -10, 12);
+      graphics.fillStyle(0xe4e9ec, 0.7);
+      graphics.fillEllipse(0, -5, 18, 8);
       graphics.fillStyle(0xcfd8dc, 1);
       graphics.fillEllipse(0, -8, 16, 13);
+      graphics.fillStyle(0xb9c4c9, 0.6);
+      graphics.fillEllipse(0, -5, 13, 7);
       graphics.fillStyle(0x33261a, 1);
       graphics.fillCircle(-3.5, -10, 1.7);
       graphics.fillCircle(3.5, -10, 1.7);
@@ -1482,32 +2037,63 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string): void {
       graphics.fillStyle(0xf5f5f5, 1);
       graphics.fillEllipse(-7, 22, 10, 6);
       graphics.fillEllipse(7, 22, 10, 6);
+      graphics.fillStyle(0xdedede, 0.8);
+      graphics.fillEllipse(-7, 23.5, 7, 3);
+      graphics.fillEllipse(7, 23.5, 7, 3);
       break;
     }
     case "icepalace": {
       graphics.fillStyle(0x81d4fa, 1);
       graphics.fillRect(-22, -2, 9, 26);
       graphics.fillRect(13, -2, 9, 26);
+      graphics.fillStyle(0xb3e5fc, 0.8);
+      graphics.fillRect(-22, -2, 3, 26);
+      graphics.fillStyle(0x4fc3f7, 0.6);
+      graphics.fillRect(19, -2, 3, 26);
       graphics.fillStyle(0x4fc3f7, 1);
       graphics.fillTriangle(-24, -2, -11, -2, -17.5, -12);
       graphics.fillTriangle(11, -2, 24, -2, 17.5, -12);
+      graphics.fillStyle(0x81d4fa, 0.7);
+      graphics.fillTriangle(-24, -2, -17.5, -12, -17.5, -2);
+      graphics.fillTriangle(11, -2, 17.5, -12, 17.5, -2);
       graphics.fillStyle(0xb3e5fc, 1);
       graphics.fillRect(-15, 2, 30, 22);
+      graphics.fillStyle(0xd6f2fd, 0.9);
+      graphics.fillRect(-15, 2, 9, 22);
+      graphics.fillStyle(0x81d4fa, 0.5);
+      graphics.fillRect(6, 2, 9, 22);
       graphics.fillStyle(0x81d4fa, 1);
       graphics.fillRect(-6, -12, 12, 16);
+      graphics.fillStyle(0x4fc3f7, 0.6);
+      graphics.fillRect(1, -12, 5, 16);
       graphics.fillStyle(0x4fc3f7, 1);
       graphics.fillTriangle(-8, -12, 8, -12, 0, -24);
+      graphics.fillStyle(0x81d4fa, 0.7);
+      graphics.fillTriangle(-8, -12, 0, -24, 0, -12);
       graphics.fillStyle(0x0288d1, 1);
       graphics.fillRoundedRect(-4, 14, 8, 10, 3);
+      graphics.fillStyle(0x01579b, 0.7);
+      graphics.fillRoundedRect(0, 14, 4, 10, 2);
       graphics.fillStyle(0xe1f5fe, 1);
       graphics.fillRect(-11, 6, 5, 5);
       graphics.fillRect(6, 6, 5, 5);
+      graphics.fillStyle(0xffffff, 0.9);
+      graphics.fillRect(-11, 6, 2, 2);
+      graphics.fillRect(6, 6, 2, 2);
       graphics.fillCircle(0, -6, 2);
+      graphics.fillStyle(0xffffff, 0.9);
+      graphics.fillCircle(-19, 4, 1);
+      graphics.fillCircle(18, 10, 0.9);
+      graphics.fillCircle(0, -18, 1);
       break;
     }
     default: {
       graphics.fillStyle(0xb0bec5, 1);
       graphics.fillCircle(0, 6, 18);
+      graphics.fillStyle(0x90a4ae, 0.6);
+      graphics.fillEllipse(0, 13, 28, 10);
+      graphics.fillStyle(0xcfd8dc, 0.7);
+      graphics.fillEllipse(-5, 0, 14, 8);
       break;
     }
   }
@@ -1518,16 +2104,25 @@ function drawOwlHead(graphics: Phaser.GameObjects.Graphics): void {
   graphics.fillStyle(0xcfd8dc, 1);
   graphics.fillTriangle(-10, -4, -5, -9, -8, -13);
   graphics.fillTriangle(10, -4, 5, -9, 8, -13);
+  graphics.fillStyle(0xb0bec5, 0.7);
+  graphics.fillTriangle(10, -4, 5, -9, 8, -13);
   graphics.fillStyle(0xfafafa, 1);
   graphics.fillCircle(0, 0, 11);
+  graphics.fillStyle(0xe8edf0, 0.8);
+  graphics.fillEllipse(0, 5, 16, 7);
   graphics.fillStyle(0xffffff, 1);
   graphics.fillCircle(-4.5, -1, 4.2);
   graphics.fillCircle(4.5, -1, 4.2);
   graphics.fillStyle(0x33261a, 1);
   graphics.fillCircle(-4.5, -1, 1.9);
   graphics.fillCircle(4.5, -1, 1.9);
+  graphics.fillStyle(0xffffff, 0.9);
+  graphics.fillCircle(-5.1, -1.6, 0.6);
+  graphics.fillCircle(3.9, -1.6, 0.6);
   graphics.fillStyle(0xffa726, 1);
   graphics.fillTriangle(-2, 4, 2, 4, 0, 8);
+  graphics.fillStyle(0xfb8c00, 0.8);
+  graphics.fillTriangle(0, 4, 2, 4, 0, 8);
 }
 
 function drawSeaLife(art: Phaser.GameObjects.Graphics, type: string): void {
@@ -1536,8 +2131,14 @@ function drawSeaLife(art: Phaser.GameObjects.Graphics, type: string): void {
       art.fillStyle(0xff8a3d, 1);
       art.fillEllipse(0, 0, 22, 12);
       art.fillTriangle(-10, 0, -19, -7, -19, 7);
+      art.fillStyle(0xe56717, 0.6);
+      art.fillEllipse(0, -3, 18, 4);
+      art.fillStyle(0xffb27a, 0.9);
+      art.fillEllipse(1, 2.5, 14, 5);
       art.fillStyle(0x33261a, 1);
       art.fillCircle(6, -2, 1.8);
+      art.fillStyle(0xffffff, 0.9);
+      art.fillCircle(5.5, -2.6, 0.6);
       break;
     }
     case "dolphin": {
@@ -1546,12 +2147,16 @@ function drawSeaLife(art: Phaser.GameObjects.Graphics, type: string): void {
       art.fillTriangle(-16, 0, -25, -8, -23, 4);
       art.fillTriangle(-2, -5, 7, -5, 2, -13);
       art.fillTriangle(16, -2, 24, 1, 16, 3);
+      art.fillStyle(0x5c87a8, 0.7);
+      art.fillEllipse(-1, -3, 28, 5);
       art.fillStyle(0xd9e8f5, 1);
       art.fillEllipse(3, 3, 20, 6);
+      art.fillStyle(0x33261a, 1);
+      art.fillCircle(11, -1.5, 1.2);
       break;
     }
     case "sailboat": {
-      art.fillStyle(0x8d6e63, 1);
+      art.fillStyle(0x6d4c41, 1);
       art.beginPath();
       art.moveTo(-18, 0);
       art.lineTo(18, 0);
@@ -1559,13 +2164,26 @@ function drawSeaLife(art: Phaser.GameObjects.Graphics, type: string): void {
       art.lineTo(-11, 8);
       art.closePath();
       art.fillPath();
+      art.fillStyle(0x8d6e63, 1);
+      art.beginPath();
+      art.moveTo(-18, 0);
+      art.lineTo(18, 0);
+      art.lineTo(14, 4);
+      art.lineTo(-14, 4);
+      art.closePath();
+      art.fillPath();
       art.fillStyle(0x6d4c41, 1);
       art.fillRect(-1, -24, 2, 24);
       art.fillStyle(0xfafafa, 1);
       art.fillTriangle(2, -23, 2, -2, 16, -4);
+      art.fillStyle(0xe8edf0, 0.9);
+      art.fillTriangle(2, -8, 2, -2, 10, -3.5);
       break;
     }
     case "boat": {
+      // Ватерлиния: тень на воде под корпусом.
+      art.fillStyle(0x1e3a4c, 0.3);
+      art.fillEllipse(0, 9, 36, 7);
       art.fillStyle(0x5d4037, 1);
       art.beginPath();
       art.moveTo(-16, 0);
@@ -1574,8 +2192,18 @@ function drawSeaLife(art: Phaser.GameObjects.Graphics, type: string): void {
       art.lineTo(-10, 7);
       art.closePath();
       art.fillPath();
+      art.fillStyle(0x795548, 1);
+      art.beginPath();
+      art.moveTo(-16, 0);
+      art.lineTo(16, 0);
+      art.lineTo(13, 3.5);
+      art.lineTo(-13, 3.5);
+      art.closePath();
+      art.fillPath();
       art.fillStyle(0xeceff1, 1);
       art.fillRect(-6, -8, 12, 8);
+      art.fillStyle(0xcfd8dc, 0.9);
+      art.fillRect(-6, -3, 12, 3);
       art.fillStyle(0x8d6e63, 1);
       art.fillRect(7, -11, 3, 4);
       break;
@@ -1589,14 +2217,30 @@ function drawSeaLife(art: Phaser.GameObjects.Graphics, type: string): void {
       art.lineTo(-23, 9);
       art.closePath();
       art.fillPath();
+      art.fillStyle(0x37474f, 0.9);
+      art.beginPath();
+      art.moveTo(-27, 4.5);
+      art.lineTo(27, 4.5);
+      art.lineTo(23, 9);
+      art.lineTo(-23, 9);
+      art.closePath();
+      art.fillPath();
       art.fillStyle(0xcfd8dc, 1);
       art.fillRect(-24, -7, 48, 7);
+      art.fillStyle(0xb0bec5, 0.9);
+      art.fillRect(-24, -3, 48, 3);
       art.fillStyle(0x81d4fa, 1);
       for (let i = -20; i <= 16; i += 9) {
         art.fillRect(i, -5, 5, 3);
       }
+      art.fillStyle(0xffffff, 0.8);
+      for (let i = -20; i <= 16; i += 9) {
+        art.fillRect(i, -5, 2, 1.5);
+      }
       art.fillStyle(0xef5350, 1);
       art.fillRect(12, -15, 6, 8);
+      art.fillStyle(0xc62828, 0.8);
+      art.fillRect(15, -15, 3, 8);
       break;
     }
   }
@@ -1605,32 +2249,56 @@ function drawSeaLife(art: Phaser.GameObjects.Graphics, type: string): void {
 function drawHeroLeg(graphics: Phaser.GameObjects.Graphics, shortsColor: number): void {
   graphics.fillStyle(shortsColor, 1);
   graphics.fillRoundedRect(-2.5, 0, 5, 12, 2);
+  graphics.fillStyle(darken(shortsColor, 0.3), 0.6);
+  graphics.fillRoundedRect(0.5, 1, 2, 10, 1);
 }
 
 function drawHeroBody(graphics: Phaser.GameObjects.Graphics, variant: HeroVariant): void {
+  // Футболка с объёмом: тень справа, блик сверху-слева.
   graphics.fillStyle(variant.shirt, 1);
   graphics.fillRoundedRect(-9, -14, 18, 21, 6);
+  graphics.fillStyle(darken(variant.shirt, 0.3), 0.45);
+  graphics.fillRoundedRect(1, -13, 8, 19, 4);
+  graphics.fillStyle(lighten(variant.shirt, 0.35), 0.4);
+  graphics.fillRoundedRect(-8, -13, 7, 8, 3);
   graphics.fillStyle(variant.skin, 1);
   graphics.fillRoundedRect(-13.5, -12, 4.5, 13, 2);
   graphics.fillRoundedRect(9, -12, 4.5, 13, 2);
+  graphics.fillStyle(darken(variant.skin, 0.25), 0.5);
+  graphics.fillRoundedRect(11, -11, 2.5, 11, 1);
+  graphics.fillStyle(variant.skin, 1);
   graphics.fillCircle(0, -24, 10);
   graphics.fillStyle(variant.hair, 1);
   graphics.fillEllipse(0, -29, 20, 12);
+  graphics.fillStyle(lighten(variant.hair, 0.25), 0.5);
+  graphics.fillEllipse(-3, -31, 10, 5);
   if (variant.hat === "santa") {
     // Шапка Санты: красный колпак, белый мех и помпон (вместо обычной кепки).
     graphics.fillStyle(0xe53935, 1);
     graphics.fillTriangle(-9.5, -30, 9.5, -30, 2, -45);
+    graphics.fillStyle(0xc62828, 0.5);
+    graphics.fillTriangle(2, -45, 9.5, -30, 2, -30);
     graphics.fillStyle(0xffffff, 1);
     graphics.fillRect(-10.5, -32.5, 21, 4);
     graphics.fillCircle(3.5, -44, 3.5);
+    graphics.fillStyle(0xe8edf0, 0.9);
+    graphics.fillCircle(4.5, -43, 1.2);
   } else {
     graphics.fillStyle(variant.accent, 1);
     graphics.fillEllipse(0, -32, 21, 11);
     graphics.fillRect(-10.5, -30, 21, 3);
+    graphics.fillStyle(lighten(variant.accent, 0.3), 0.5);
+    graphics.fillEllipse(-3, -34, 10, 4);
   }
   graphics.fillStyle(0x33261a, 1);
   graphics.fillCircle(-3.5, -24, 1.4);
   graphics.fillCircle(3.5, -24, 1.4);
+  graphics.fillStyle(0xffffff, 0.9);
+  graphics.fillCircle(-3.9, -24.4, 0.5);
+  graphics.fillCircle(3.1, -24.4, 0.5);
+  graphics.fillStyle(0xff8a80, 0.4);
+  graphics.fillCircle(-6, -21, 1.6);
+  graphics.fillCircle(6, -21, 1.6);
   graphics.lineStyle(1.6, 0x33261a, 1);
   graphics.beginPath();
   graphics.arc(0, -21.5, 3.4, 0.15 * Math.PI, 0.85 * Math.PI);

@@ -48,6 +48,8 @@ export function heroPreviewSvg(key: string, size = 56): string {
       : `<path d="M12 13 Q24 2 36 13 L36 10 Q24 0 12 10 Z" fill="${accent}"/>`;
   return (
     `<svg viewBox="0 0 48 64" width="${size}" height="${Math.round((size * 64) / 48)}" aria-hidden="true">` +
+    // Тень под фигуркой — та же идея «стояния на земле», что и в сцене острова.
+    `<ellipse cx="24" cy="60" rx="13" ry="3" fill="#223a54" opacity="0.15"/>` +
     `<rect x="17" y="44" width="6" height="14" rx="3" fill="${shorts}"/>` +
     `<rect x="25" y="44" width="6" height="14" rx="3" fill="${shorts}"/>` +
     `<rect x="14" y="28" width="20" height="18" rx="6" fill="${shirt}"/>` +

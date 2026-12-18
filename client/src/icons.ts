@@ -20,8 +20,13 @@ const ICONS: Record<string, string> = {
     '<circle cx="47" cy="26" r="7" fill="#4caf50"/>' +
     '<circle cx="14" cy="27" r="7" fill="#4caf50"/>' +
     '<circle cx="30" cy="17" r="7" fill="#66bb6a"/>' +
+    '<circle cx="15" cy="14" r="3" fill="#ffffff" opacity="0.22"/>' +
+    '<circle cx="41" cy="12" r="3" fill="#ffffff" opacity="0.22"/>' +
+    '<circle cx="28" cy="6" r="3.5" fill="#ffffff" opacity="0.25"/>' +
     '<circle cx="26" cy="24" r="3" fill="#6d4c41"/>' +
-    '<circle cx="35" cy="24" r="3" fill="#6d4c41"/>',
+    '<circle cx="35" cy="24" r="3" fill="#6d4c41"/>' +
+    '<circle cx="25.2" cy="23.2" r="1" fill="#a1887f"/>' +
+    '<circle cx="34.2" cy="23.2" r="1" fill="#a1887f"/>',
   bench:
     '<rect x="12" y="26" width="40" height="7" rx="3" fill="#a1887f"/>' +
     '<rect x="12" y="15" width="40" height="6" rx="3" fill="#8d6e63"/>' +
@@ -34,12 +39,17 @@ const ICONS: Record<string, string> = {
     '<path d="M12 26 Q32 42 52 26" stroke="#f57c00" stroke-width="2" fill="none" opacity="0.5"/>',
   house:
     '<rect x="15" y="27" width="34" height="25" rx="2" fill="#fff3e0" stroke="#d7ccc8" stroke-width="2"/>' +
+    '<rect x="40" y="29" width="9" height="23" fill="#223a54" opacity="0.08"/>' +
     '<polygon points="11,28 32,9 53,28" fill="#ef5350"/>' +
+    '<polygon points="11,28 32,9 32,28" fill="#ffffff" opacity="0.18"/>' +
+    '<polygon points="32,9 53,28 32,28" fill="#223a54" opacity="0.12"/>' +
     '<rect x="28" y="37" width="9" height="15" rx="1" fill="#8d6e63"/>' +
     '<rect x="19" y="31" width="7" height="7" fill="#81d4fa"/>' +
-    '<rect x="38" y="31" width="7" height="7" fill="#81d4fa"/>',
+    '<rect x="38" y="31" width="7" height="7" fill="#81d4fa"/>' +
+    '<path d="M20.5 32.5 L24.5 36.5" stroke="#ffffff" stroke-width="1.4" opacity="0.8"/>',
   garden:
     '<rect x="8" y="32" width="48" height="20" rx="5" fill="#8d6e63"/>' +
+    '<rect x="10" y="33" width="44" height="5" rx="2.5" fill="#ffffff" opacity="0.18"/>' +
     '<rect x="12" y="37" width="40" height="11" rx="4" fill="#5d4037"/>' +
     '<circle cx="19" cy="27" r="7" fill="#43a047"/>' +
     '<circle cx="32" cy="24" r="8" fill="#4caf50"/>' +
@@ -57,6 +67,7 @@ const ICONS: Record<string, string> = {
     '<polygon points="24,13 29,11 25,6" fill="#ff8a80"/>' +
     '<polygon points="40,13 35,11 39,6" fill="#ff8a80"/>' +
     '<circle cx="32" cy="22" r="12" fill="#ffa726"/>' +
+    '<circle cx="28" cy="18" r="4" fill="#ffffff" opacity="0.22"/>' +
     '<ellipse cx="32" cy="27" rx="6" ry="4" fill="#ffe0b2"/>' +
     '<circle cx="27" cy="20" r="2" fill="#33261a"/>' +
     '<circle cx="37" cy="20" r="2" fill="#33261a"/>' +
@@ -70,6 +81,7 @@ const ICONS: Record<string, string> = {
     '<ellipse cx="20" cy="22" rx="5" ry="10" fill="#6d4c41"/>' +
     '<ellipse cx="44" cy="22" rx="5" ry="10" fill="#6d4c41"/>' +
     '<circle cx="32" cy="21" r="12" fill="#8d6e63"/>' +
+    '<circle cx="28" cy="17" r="4" fill="#ffffff" opacity="0.22"/>' +
     '<ellipse cx="32" cy="27" rx="7" ry="5" fill="#d7ccc8"/>' +
     '<ellipse cx="32" cy="24" rx="3.5" ry="2.5" fill="#33261a"/>' +
     '<circle cx="27" cy="18" r="2" fill="#33261a"/>' +
@@ -79,6 +91,8 @@ const ICONS: Record<string, string> = {
     '<line x1="14" y1="38" x2="50" y2="38" stroke="#8d6e63" stroke-width="2"/>' +
     '<line x1="14" y1="46" x2="50" y2="46" stroke="#8d6e63" stroke-width="2"/>' +
     '<polygon points="8,31 32,8 56,31" fill="#6d4c41"/>' +
+    '<polygon points="8,31 32,8 32,31" fill="#ffffff" opacity="0.15"/>' +
+    '<polygon points="32,8 56,31 32,31" fill="#223a54" opacity="0.15"/>' +
     '<rect x="27" y="38" width="10" height="16" rx="4" fill="#5d4037"/>' +
     '<circle cx="42" cy="36" r="5" fill="#6d4c41"/>' +
     '<circle cx="42" cy="36" r="3" fill="#81d4fa"/>' +
@@ -143,8 +157,11 @@ const ICONS: Record<string, string> = {
   snowtree:
     '<rect x="29" y="48" width="6" height="8" rx="1" fill="#5d4037"/>' +
     '<polygon points="14,48 50,48 32,30" fill="#388e3c"/>' +
+    '<polygon points="32,30 50,48 32,48" fill="#223a54" opacity="0.12"/>' +
     '<polygon points="17,36 47,36 32,20" fill="#43a047"/>' +
+    '<polygon points="32,20 47,36 32,36" fill="#223a54" opacity="0.12"/>' +
     '<polygon points="21,25 43,25 32,10" fill="#4caf50"/>' +
+    '<polygon points="32,10 43,25 32,25" fill="#223a54" opacity="0.12"/>' +
     '<ellipse cx="20" cy="46" rx="6" ry="3" fill="#ffffff"/>' +
     '<ellipse cx="44" cy="46" rx="6" ry="3" fill="#ffffff"/>' +
     '<ellipse cx="24" cy="34" rx="5" ry="2.5" fill="#ffffff"/>' +
@@ -188,8 +205,10 @@ const ICONS: Record<string, string> = {
     '<polygon points="30,25 34,25 32,29" fill="#ffa726"/>',
   snowmountain:
     '<polygon points="10,52 54,52 32,14" fill="#90a4ae"/>' +
+    '<polygon points="32,14 54,52 32,52" fill="#223a54" opacity="0.12"/>' +
     '<polygon points="32,14 25,26 29,24 32,28 35,24 39,26" fill="#ffffff"/>' +
     '<polygon points="42,52 58,52 50,34" fill="#78909c"/>' +
+    '<polygon points="50,34 58,52 50,52" fill="#223a54" opacity="0.12"/>' +
     '<polygon points="50,34 46,41 50,39 54,41" fill="#ffffff"/>',
   yeti:
     '<ellipse cx="32" cy="55" rx="16" ry="4.5" fill="#c9dcec" opacity="0.55"/>' +
@@ -220,7 +239,12 @@ const ICONS: Record<string, string> = {
 
 export function itemIcon(kind: string, size = 56): string {
   const body = ICONS[kind] ?? ICONS.fallback;
-  return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">${body}</svg>`;
+  // Мягкая тень под предметом — та же идея «стояния на земле», что и в сцене острова (2.5D).
+  return (
+    `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true">` +
+    `<ellipse cx="32" cy="57" rx="18" ry="4" fill="#223a54" opacity="0.14"/>` +
+    `${body}</svg>`
+  );
 }
 
 export function calendarIcon(size = 18): string {
