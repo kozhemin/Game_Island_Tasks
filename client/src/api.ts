@@ -13,6 +13,10 @@ export interface DailyTask {
   comment: string;
   submitted_at?: string;
   confirmed_at?: string;
+  /** Бонус за серию выполнения, начисленный в день этого задания (0 — не начислялся). */
+  streak_amount?: number;
+  /** Валюта бонуса серии: 'coin' — монеты, 'bonus' — бонусы (мотивация). */
+  streak_currency?: string;
 }
 
 export interface TaskTemplate {

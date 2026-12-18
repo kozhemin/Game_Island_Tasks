@@ -297,7 +297,11 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     for (const task of data.tasks) {
       const group = groupFor(task.date);
       group.tasks.push(task);
-      if (task.status === "confirmed") group.earned += task.reward;
+      if (task.status === "confirmed") {
+        group.earned += task.reward;
+        // Монетный бонус серии — тоже доход дня; бонусы уходят в журнал бонусов, не сюда.
+        if (task.streak_currency === "coin") group.earned += task.streak_amount ?? 0;
+      }
     }
     for (const operation of data.operations) {
       groupFor(operation.date).events.push(operation);
@@ -319,13 +323,21 @@ export function mountParent(root: HTMLElement, onLogout: () => void) {
     return title;
   }
 
-  // Строка задания: выполнено — сколько баллов принесло; не выполнено — ничего не пишем.
+  // Строка задания: выполнено — сколько баллов принесло; серия — бейдж бонуса того же дня.
   function histTaskRow(task: DailyTask): string {
     const result = task.status === "confirmed" && task.reward > 0 ? `<span class="hist-points">+${task.reward}</span>` : "";
+    const streak =
+      task.streak_amount !== undefined && task.streak_amount > 0
+        ? `<span class="hist-streak" title="Бонус за серию выполнения">
+            <span class="${task.streak_currency === "coin" ? "coin" : "gem"}"></span>серия: +${task.streak_amount} ${
+            task.streak_currency === "coin" ? coinsWord(task.streak_amount) : bonusesWord(task.streak_amount)
+          }</span>`
+        : "";
     return `
       <div class="hist-task">
         <span class="task-title">${escapeHtml(task.title)}</span>
         ${result}
+        ${streak}
       </div>
       ${task.comment ? `<div class="task-comment">Родитель: ${escapeHtml(task.comment)}</div>` : ""}`;
   }

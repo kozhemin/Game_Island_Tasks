@@ -60,6 +60,11 @@ type DailyTask struct {
 	Comment     string  `json:"comment"`
 	SubmittedAt *string `json:"submitted_at,omitempty"`
 	ConfirmedAt *string `json:"confirmed_at,omitempty"`
+	// Бонус за серию выполнения, начисленный в день этого задания
+	// (валюта — как выбрал родитель: 'coin' — монеты, 'bonus' — бонусы; 0 — не начислялся).
+	// Нужен родительскому истории: бонус показывается строкой того же дня, что и задание.
+	StreakAmount   int    `json:"streak_amount,omitempty"`
+	StreakCurrency string `json:"streak_currency,omitempty"`
 }
 
 type scheduledTemplate struct {
@@ -134,7 +139,83 @@ func TaskWeekRange(now time.Time) (from, to string) {
 
 // ListTasksBetween — задания за включительный период [from, to] (даты YYYY-MM-DD), по датам и порядку создания.
 func (s *Store) ListTasksBetween(ctx context.Context, from, to string) ([]DailyTask, error) {
-	return s.listTasks(ctx, "WHERE task_date BETWEEN ? AND ? ORDER BY task_date, id", from, to)
+	tasks, err := s.listTasks(ctx, "WHERE task_date BETWEEN ? AND ? ORDER BY task_date, id", from, to)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.attachStreakAwards(ctx, tasks); err != nil {
+		return nil, err
+	}
+	return tasks, nil
+}
+
+// attachStreakAwards подвязывает бонусы за серии к строкам заданий: у операции op_id вида
+// «streak-{шаблон}-{дата}», где дата — день выдачи серии. Проверяются обе валюты: монеты лежат
+// в wallet_operations, бонусы — в bonus_ledger. На клиенте бонус показывается частью строки
+// задания того же дня, а не отдельным движением.
+func (s *Store) attachStreakAwards(ctx context.Context, tasks []DailyTask) error {
+	if len(tasks) == 0 {
+		return nil
+	}
+	type award struct {
+		amount   int
+		currency string
+	}
+	awards := make(map[string]award)
+	for _, source := range []struct{ table, currency string }{
+		{"wallet_operations", "coin"},
+		{"bonus_ledger", "bonus"},
+	} {
+		rows, err := s.db.QueryContext(ctx,
+			"SELECT op_id, amount FROM "+source.table+" WHERE op_id LIKE 'streak-%'")
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var opID string
+			var amount int
+			if err := rows.Scan(&opID, &amount); err != nil {
+				rows.Close()
+				return err
+			}
+			templateID, date, ok := parseStreakOpID(opID)
+			if !ok {
+				continue
+			}
+			awards[fmt.Sprintf("%d|%s", templateID, date)] = award{amount, source.currency}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return err
+		}
+	}
+	for i := range tasks {
+		found, ok := awards[fmt.Sprintf("%d|%s", tasks[i].TemplateID, tasks[i].Date)]
+		if !ok {
+			continue
+		}
+		tasks[i].StreakAmount = found.amount
+		tasks[i].StreakCurrency = found.currency
+	}
+	return nil
+}
+
+// parseStreakOpID — op_id вида «streak-{шаблон}-{дата}» в templateID и дату выдачи серии.
+func parseStreakOpID(opID string) (int64, string, bool) {
+	rest, ok := strings.CutPrefix(opID, "streak-")
+	if !ok {
+		return 0, "", false
+	}
+	templateText, date, ok := strings.Cut(rest, "-")
+	if !ok {
+		return 0, "", false
+	}
+	templateID, err := strconv.ParseInt(templateText, 10, 64)
+	if err != nil {
+		return 0, "", false
+	}
+	return templateID, date, true
 }
 
 func (s *Store) GetTask(ctx context.Context, id int64) (DailyTask, error) {

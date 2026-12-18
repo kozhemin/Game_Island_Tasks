@@ -32,7 +32,9 @@ func (s *Store) WalletTotals(ctx context.Context) (earned, spent int, err error)
 
 // WalletOpsBetween — движения монет за включительный период [from, to] по локальной дате семьи,
 // кроме начислений за подтверждённые задания (op_id вида "task-{id}"): они уже показаны
-// строками заданий и не должны дублироваться в истории. Округ до ±1 сутки компенсирует разницу UTC/часовой пояс.
+// строками заданий и не должны дублироваться в истории. Бонусы за серии (op_id вида
+// "streak-{шаблон}-{дата}") тоже исключены — они показаны частью строки задания того же дня.
+// Округ до ±1 сутки компенсирует разницу UTC/часовой пояс.
 func (s *Store) WalletOpsBetween(ctx context.Context, from, to string) ([]DatedWalletOp, error) {
 	fromDay, err := time.Parse("2006-01-02", from)
 	if err != nil {
@@ -47,7 +49,9 @@ func (s *Store) WalletOpsBetween(ctx context.Context, from, to string) ([]DatedW
 
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id, kind, amount, basis, created_at FROM wallet_operations
-		  WHERE substr(created_at, 1, 10) BETWEEN ? AND ? AND COALESCE(op_id, '') NOT LIKE 'task-%'
+		  WHERE substr(created_at, 1, 10) BETWEEN ? AND ?
+		    AND COALESCE(op_id, '') NOT LIKE 'task-%'
+		    AND COALESCE(op_id, '') NOT LIKE 'streak-%'
 		  ORDER BY id`, wideFrom, wideTo)
 	if err != nil {
 		return nil, err

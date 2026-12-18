@@ -1347,10 +1347,12 @@ func TestWalletOpsBetweenAttributesByLocalDate(t *testing.T) {
 
 	// Начисления за задания исключаются: в истории они показаны строками заданий.
 	insertWalletOpRaw(t, gameStore, "earn", 5, "Задание «Умылся» выполнено", "task-42", "2026-12-15 10:00:00")
+	// Бонусы за серии тоже исключаются: они показаны частью строки задания дня выдачи.
+	insertWalletOpRaw(t, gameStore, "earn", 30, "Серия задания «Заправил постель»: 3 дня подряд", "streak-7-2026-12-15", "2026-12-15 21:30:00")
 	// Покупка без op_id — попадает в историю.
 	insertWalletOpRaw(t, gameStore, "spend", 50, "Покупка «Пальма»", nil, "2026-12-15 10:05:00")
-	// Серия в 21:30 UTC — уже следующие сутки по времени семьи: относится к 16 декабря.
-	insertWalletOpRaw(t, gameStore, "earn", 30, "Серия задания «Заправил постель»: 3 дня подряд", "streak-7-2026-12-15", "2026-12-15 21:30:00")
+	// Движение в 21:30 UTC — уже следующие сутки по времени семьи: относится к 16 декабря.
+	insertWalletOpRaw(t, gameStore, "earn", 10, "Бонус за остров", nil, "2026-12-15 21:30:00")
 	// Операция до начала периода: в расширенное SQL-окно попала, но по локальной дате отсечена.
 	insertWalletOpRaw(t, gameStore, "earn", 10, "Старое начисление", nil, "2026-12-09 12:00:00")
 
@@ -1364,7 +1366,82 @@ func TestWalletOpsBetweenAttributesByLocalDate(t *testing.T) {
 	if operations[0].Basis != "Покупка «Пальма»" || operations[0].Date != "2026-12-15" {
 		t.Fatalf("покупка: %+v", operations[0])
 	}
-	if operations[1].Basis != "Серия задания «Заправил постель»: 3 дня подряд" || operations[1].Date != "2026-12-16" {
-		t.Fatalf("серия на границе локальной даты: %+v", operations[1])
+	if operations[1].Basis != "Бонус за остров" || operations[1].Date != "2026-12-16" {
+		t.Fatalf("движение на границе локальной даты: %+v", operations[1])
+	}
+}
+
+func TestHistoryTasksCarryStreakBonus(t *testing.T) {
+	gameStore := newTestStore(t)
+	ctx := context.Background()
+
+	bonusTemplate, err := gameStore.CreateTemplate(ctx, TaskTemplate{
+		Title: "Принял душ", Reward: 5, Days: []int{1, 2, 3, 4, 5, 6, 7},
+		SortOrder: 50, Enabled: true, TaskGroup: "morning",
+		StreakDays: 3, StreakAmount: 40, StreakCurrency: "bonus",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	coinTemplate, err := gameStore.CreateTemplate(ctx, TaskTemplate{
+		Title: "Заправил постель", Reward: 5, Days: []int{1, 2, 3, 4, 5, 6, 7},
+		SortOrder: 51, Enabled: true, TaskGroup: "morning",
+		StreakDays: 2, StreakAmount: 30, StreakCurrency: "coin",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	bonusIDs := []int64{}
+	for _, date := range []string{"2026-12-10", "2026-12-11", "2026-12-12"} {
+		bonusIDs = append(bonusIDs, insertTaskPending(t, gameStore, bonusTemplate.ID, bonusTemplate.Title, bonusTemplate.Reward, date))
+	}
+	confirmTaskNow(t, gameStore, bonusIDs[0])
+	confirmTaskNow(t, gameStore, bonusIDs[1])
+	third := confirmTaskNow(t, gameStore, bonusIDs[2])
+	if third.StreakAmount != 40 || third.StreakCurrency != "bonus" {
+		t.Fatalf("день 3: %+v", third)
+	}
+
+	coinID1 := insertTaskPending(t, gameStore, coinTemplate.ID, coinTemplate.Title, coinTemplate.Reward, "2026-12-10")
+	coinID2 := insertTaskPending(t, gameStore, coinTemplate.ID, coinTemplate.Title, coinTemplate.Reward, "2026-12-11")
+	confirmTaskNow(t, gameStore, coinID1)
+	second := confirmTaskNow(t, gameStore, coinID2)
+	if second.StreakAmount != 30 || second.StreakCurrency != "coin" {
+		t.Fatalf("день 2 coin-серии: %+v", second)
+	}
+
+	tasks, err := gameStore.ListTasksBetween(ctx, "2026-12-10", "2026-12-12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 5 {
+		t.Fatalf("заданий %d, ожидалось 5: %+v", len(tasks), tasks)
+	}
+	byDateTemplate := make(map[string]DailyTask)
+	for _, task := range tasks {
+		byDateTemplate[fmt.Sprintf("%s|%d", task.Date, task.TemplateID)] = task
+	}
+	if got := byDateTemplate[fmt.Sprintf("2026-12-10|%d", bonusTemplate.ID)]; got.StreakAmount != 0 {
+		t.Fatalf("день 1 бонус-серии не должен нести бонус: %+v", got)
+	}
+	got := byDateTemplate[fmt.Sprintf("2026-12-12|%d", bonusTemplate.ID)]
+	if got.StreakAmount != 40 || got.StreakCurrency != "bonus" {
+		t.Fatalf("бонус-серия в истории: %+v", got)
+	}
+	got = byDateTemplate[fmt.Sprintf("2026-12-11|%d", coinTemplate.ID)]
+	if got.StreakAmount != 30 || got.StreakCurrency != "coin" {
+		t.Fatalf("coin-серия в истории: %+v", got)
+	}
+
+	// Монетная серия не должна дублироваться отдельным движением в истории.
+	operations, err := gameStore.WalletOpsBetween(ctx, "2026-12-10", "2026-12-12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, operation := range operations {
+		if strings.Contains(operation.Basis, "Серия") {
+			t.Fatalf("серия задвоилась движением: %+v", operation)
+		}
 	}
 }
