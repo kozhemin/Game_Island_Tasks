@@ -1049,6 +1049,36 @@ class IslandScene extends Phaser.Scene {
         ease: "Sine.inOut",
       });
     }
+    if (kind === "cat") {
+      // Хвост — отдельный объект за телом: плавно качается вокруг основания, тело неподвижно.
+      const tail = this.add.graphics();
+      drawCatTail(tail);
+      tail.setPosition(13, 18);
+      container.addAt(tail, 0);
+      this.tweens.add({
+        targets: tail,
+        angle: { from: -7, to: 9 },
+        duration: 1500,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.inOut",
+      });
+    }
+    if (kind === "dog") {
+      // Пёс виляет хвостом живее — короткий период, широкий размах.
+      const tail = this.add.graphics();
+      drawDogTail(tail);
+      tail.setPosition(-13, 16);
+      container.addAt(tail, 0);
+      this.tweens.add({
+        targets: tail,
+        angle: { from: -14, to: 14 },
+        duration: 380,
+        yoyo: true,
+        repeat: -1,
+        ease: "Sine.inOut",
+      });
+    }
     if (kind === "owl") {
       const head = this.add.graphics();
       drawOwlHead(head);
@@ -1518,17 +1548,7 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string, shadowCol
       break;
     }
     case "cat": {
-      graphics.lineStyle(5, 0xffa726, 1);
-      graphics.beginPath();
-      graphics.moveTo(13, 18);
-      graphics.lineTo(23, 13);
-      graphics.lineTo(25, 3);
-      graphics.strokePath();
-      graphics.lineStyle(1.5, 0xffc46b, 0.9);
-      graphics.beginPath();
-      graphics.moveTo(14, 16.5);
-      graphics.lineTo(22.5, 12);
-      graphics.strokePath();
+      // Хвост рисует drawCatTail отдельным объектом (качается в startItemIdle).
       graphics.fillStyle(0xffa726, 1);
       graphics.fillEllipse(0, 13, 32, 26);
       graphics.fillStyle(0xef6c00, 0.25);
@@ -1574,17 +1594,7 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string, shadowCol
       break;
     }
     case "dog": {
-      graphics.lineStyle(5, 0x8d6e63, 1);
-      graphics.beginPath();
-      graphics.moveTo(-13, 16);
-      graphics.lineTo(-22, 9);
-      graphics.lineTo(-21, 0);
-      graphics.strokePath();
-      graphics.lineStyle(1.5, 0xa1887f, 0.9);
-      graphics.beginPath();
-      graphics.moveTo(-14, 14.5);
-      graphics.lineTo(-21.5, 8.5);
-      graphics.strokePath();
+      // Хвост рисует drawDogTail отдельным объектом (виляет в startItemIdle).
       graphics.fillStyle(0x8d6e63, 1);
       graphics.fillEllipse(0, 13, 30, 26);
       graphics.fillStyle(0x6d4c41, 0.3);
@@ -2097,6 +2107,36 @@ function drawItem(graphics: Phaser.GameObjects.Graphics, kind: string, shadowCol
       break;
     }
   }
+}
+
+/** Хвост кота: рисуется вокруг основания (0,0) — объект качается вокруг него. */
+function drawCatTail(graphics: Phaser.GameObjects.Graphics): void {
+  graphics.lineStyle(5, 0xffa726, 1);
+  graphics.beginPath();
+  graphics.moveTo(0, 0);
+  graphics.lineTo(10, -5);
+  graphics.lineTo(12, -15);
+  graphics.strokePath();
+  graphics.lineStyle(1.5, 0xffc46b, 0.9);
+  graphics.beginPath();
+  graphics.moveTo(1, -1.5);
+  graphics.lineTo(9.5, -6);
+  graphics.strokePath();
+}
+
+/** Хвост пса: рисуется вокруг основания (0,0) — объект виляет вокруг него. */
+function drawDogTail(graphics: Phaser.GameObjects.Graphics): void {
+  graphics.lineStyle(5, 0x8d6e63, 1);
+  graphics.beginPath();
+  graphics.moveTo(0, 0);
+  graphics.lineTo(-9, -7);
+  graphics.lineTo(-8, -16);
+  graphics.strokePath();
+  graphics.lineStyle(1.5, 0xa1887f, 0.9);
+  graphics.beginPath();
+  graphics.moveTo(-1, -1.5);
+  graphics.lineTo(-8.5, -7.5);
+  graphics.strokePath();
 }
 
 /** Голова полярной совы: рисуется вокруг (0,0) — объект вращается вокруг центра («поворачивает голову»). */
